@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Get help with Lori Draws or send a support request using our contact form.">
+  <title>Support · Lori Draws</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="support.html">Lori Draws</a>
+    <nav aria-label="Main navigation">
+      <a href="support.html" aria-current="page">Support</a>
+      <a href="privacy.html">Privacy</a>
+    </nav>
+  </header>
+  <main>
+    <p class="eyebrow">A little help along the way</p>
+    <h1>Lori Draws support</h1>
+    <p class="intro">Have a question, found a problem or want to share an idea? Send us a message.</p>
+    <p>For a problem with the app, please include your iPhone model, iOS version, Lori Draws version and a short description of what happened.</p>
+
+    <form id="contact-form" class="contact-form" action="https://formsubmit.co/9c7475e8eebd7021455eb658ce221651" method="post" accept-charset="UTF-8">
+      <input type="hidden" name="_captcha" value="false">
+      <input class="honeypot" type="text" name="_honey" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <label for="contact-name">Name <span class="optional">(optional)</span></label>
+      <input id="contact-name" type="text" name="name" autocomplete="name">
+      <label for="contact-email">Your email</label>
+      <input id="contact-email" type="email" name="email" autocomplete="email" required>
+      <label for="contact-subject">Subject</label>
+      <input id="contact-subject" type="text" name="_subject" value="[Lori Draws] Support request">
+      <label for="contact-message">Message</label>
+      <textarea id="contact-message" name="message" rows="5" required></textarea>
+      <button class="button" type="submit">Send message</button>
+      <p class="form-note">We'll reply to the email address you provide. See our <a href="privacy.html">privacy policy</a> for how support requests are handled.</p>
+    </form>
+
+    <section class="tips" aria-labelledby="tips-title">
+      <h2 id="tips-title">Quick tips</h2>
+      <h3>Importing from a link</h3>
+      <p>Use a direct HTTPS link to an image, rather than a webpage or search result. Images can be up to 25 MB.</p>
+      <h3>Finding the tracing controls</h3>
+      <p>Tap the tracing canvas to show or hide the controls. Use the padlock to keep your image in place while you draw.</p>
+    </section>
+  </main>
+  <footer>Lori Draws · <a href="privacy.html">Privacy policy</a></footer>
+</body>
+</html>
