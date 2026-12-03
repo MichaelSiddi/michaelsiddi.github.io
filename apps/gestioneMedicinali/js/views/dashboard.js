@@ -1,0 +1,244 @@
+import { el, icon, title, button, link, heading, actions, badge, dl, details, select, hint } from './ui.js';
+import { posology } from '../domain/schedule-engine.js';
+import { fmt, decimal } from '../utils/quantities.js';
+import { displayDate } from '../utils/dates.js';
+import { openItem, statusNames } from '../domain/prescription-engine.js';
+export const strength = (m) => m.name + ' ' + m.strength;
+export const stockBadge = (r) =>
+  badge(r.status, ['bad', 'warn', 'warn', r.status === 'Al bisogno' ? 'neutral' : 'good'][r.rank]);
+export function requestStatus(ctx, r) {
+  const item = ctx.state.prescriptionItems.filter((i) => i.medicationId === r.med.id && openItem(i)).at(-1);
+  return item
+    ? statusNames[item.status]
+    : r.deadline && r.deadline <= ctx.date
+      ? 'Da richiedere'
+      : 'Nessuna aperta';
+}
+const autonomy = (r) =>
+  r.days !== null ? r.days + ' ' + (r.days === 1 ? 'giorno' : 'giorni') : r.horizon ? 'Oltre 100 anni' : '—';
+export function openBox(r) {
+  return r.open
+    ? el(
+        'div',
+        { class: 'stack-lines' },
+        el('span', {}, fmt(decimal(r.open.balance)) + ' / ' + fmt(r.open.capacity)),
+        el('progress', {
+          class: 'bar',
+          max: 100,
+          value: Number((r.open.balance * 100n) / r.open.size),
+          'aria-label': 'Residuo confezione in uso',
+        }),
+      )
+    : 'Nessuna';
+}
+export const stockFacts = (r) =>
+  dl([
+    ['Quantità utilizzabile', fmt(r.total) + ' ' + r.med.unit],
+    ['Confezioni integre', r.intact],
+    ['Scatola in uso', openBox(r)],
+    ['Assunzioni complete', r.doses ?? '—'],
+    ['Ultima dose coperta', displayDate(r.last)],
+    ['Prima non coperta', displayDate(r.first)],
+    ['Data limite richiesta', displayDate(r.deadline)],
+  ]);
+export function dashboard(ctx) {
+  const rows = ctx.rows(),
+    today = ctx.date,
+    urgent = rows.filter(
+      (r) =>
+        r.deadline &&
+        r.deadline <= today &&
+        !ctx.state.prescriptionItems.some((i) => i.medicationId === r.med.id && openItem(i)),
+    );
+  const waiting = new Set(ctx.state.prescriptionItems.filter(openItem).map((i) => i.medicationId)).size;
+  const metric = (n, label, symbol) =>
+    el(
+      'div',
+      { class: 'metric' },
+      el('span', { class: 'metric-icon' }, icon(symbol, 22)),
+      el('strong', {}, n),
+      el('span', {}, label),
+    );
+  const sort = select(
+    'ordinamento',
+    [
+      ['rank', 'Urgenza'],
+      ['name', 'Nome'],
+      ['days', 'Autonomia'],
+      ['deadline', 'Data richiesta'],
+    ],
+    ctx.sort || 'rank',
+  );
+  sort.onchange = () => {
+    ctx.sort = sort.value;
+    ctx.render();
+  };
+  const key = sort.value;
+  rows.sort(
+    (a, b) =>
+      (key === 'days'
+        ? (a.days ?? Infinity) - (b.days ?? Infinity)
+        : key === 'deadline'
+          ? (a.deadline || '~').localeCompare(b.deadline || '~')
+          : key === 'rank'
+            ? a.rank - b.rank
+            : 0) || a.med.name.localeCompare(b.med.name, 'it'),
+  );
+  function buttons(r) {
+    return actions(
+      button('Aggiungi scatole', () => ctx.go('carico', r.med.id), 'secondary', 'plus'),
+      button('Dettaglio', () => ctx.go('dettaglio', r.med.id), 'plain'),
+    );
+  }
+  const cards = el(
+    'div',
+    { class: 'stock-cards' },
+    rows.map((r) =>
+      el(
+        'article',
+        { class: 'card' },
+        stockBadge(r),
+        el('h3', {}, strength(r.med)),
+        hint(posology(r.s, r.med.unit)),
+        el('p', { class: 'autonomy' }, autonomy(r)),
+        stockFacts(r),
+        hint('Prescrizione · ' + requestStatus(ctx, r)),
+        buttons(r),
+      ),
+    ),
+  );
+  const table = el(
+    'div',
+    { class: 'stock-table stock-list' },
+    el(
+      'table',
+      {},
+      el(
+        'thead',
+        {},
+        el(
+          'tr',
+          {},
+          ['Farmaco', 'Scorta', 'Autonomia', 'Prescrizione', 'Azioni'].map((v) =>
+            el('th', { scope: 'col' }, v),
+          ),
+        ),
+      ),
+      el(
+        'tbody',
+        {},
+        rows.map((r) =>
+          el(
+            'tr',
+            {},
+            el(
+              'td',
+              {},
+              button(r.med.name, () => ctx.go('dettaglio', r.med.id), 'name-link'),
+              el('small', {}, r.med.strength),
+              hint(posology(r.s, r.med.unit)),
+            ),
+            el(
+              'td',
+              {},
+              stockBadge(r),
+              el('small', {}, fmt(r.total) + ' ' + r.med.unit),
+              details(
+                'Confezioni',
+                dl([
+                  ['Integre', r.intact],
+                  ['In uso', openBox(r)],
+                ]),
+              ),
+            ),
+            el(
+              'td',
+              {},
+              el('strong', {}, autonomy(r)),
+              details(
+                'Date e dosi',
+                dl([
+                  ['Dosi complete', r.doses ?? '—'],
+                  ['Ultima coperta', displayDate(r.last)],
+                  ['Prima non coperta', displayDate(r.first)],
+                ]),
+              ),
+            ),
+            el(
+              'td',
+              {},
+              el('strong', {}, requestStatus(ctx, r)),
+              el('small', {}, 'Limite ' + displayDate(r.deadline)),
+            ),
+            el('td', {}, buttons(r)),
+          ),
+        ),
+      ),
+    ),
+  );
+  const shortages = rows.filter((r) => r.rank === 0).length;
+  return [
+    title(
+      'Panoramica',
+      'Le tue scorte e le prossime richieste.',
+      link('Aggiungi farmaco', 'nuovo', 'primary', 'plus'),
+    ),
+    el(
+      'section',
+      { class: 'metrics', 'aria-label': 'Riepilogo' },
+      metric(rows.length, 'Farmaci attivi', 'pill'),
+      metric(urgent.length, 'Da richiedere', 'rx'),
+      metric(waiting, 'In attesa', 'clock'),
+    ),
+    el(
+      'section',
+      { class: 'urgency' + (urgent.length || shortages ? ' warn' : '') },
+      icon(urgent.length || shortages ? 'alert' : 'check', 21),
+      el(
+        'div',
+        {},
+        el(
+          'strong',
+          {},
+          shortages ? 'Dosi non coperte' : urgent.length ? 'Richieste da preparare' : 'Nessuna urgenza',
+        ),
+        el(
+          'p',
+          {},
+          shortages
+            ? shortages + ' farmaci con copertura insufficiente.'
+            : urgent.length
+              ? 'È stata raggiunta la data limite per ' + urgent.length + ' farmaci.'
+              : 'Al momento non ci sono prescrizioni urgenti.',
+        ),
+      ),
+      urgent.length ? link('Prepara richiesta', 'ricette', 'secondary') : null,
+    ),
+    el(
+      'div',
+      { class: 'section-head' },
+      heading('Scorte dei farmaci'),
+      rows.length ? el('label', { class: 'sort' }, icon('sort', 16), 'Ordina per', sort) : null,
+    ),
+    rows.length
+      ? [cards, table, actions(link('Prepara richiesta', 'ricette', 'secondary', 'rx'))]
+      : el(
+          'section',
+          { class: 'empty-stock' },
+          el('img', { src: './assets/icons/stock-shelf.svg', alt: '' }),
+          el('h3', {}, 'Aggiungi il tuo primo farmaco'),
+          el(
+            'p',
+            {},
+            'Inserisci la posologia e le confezioni disponibili per vedere qui le scorte e i giorni di autonomia.',
+          ),
+          link('Aggiungi farmaco', 'nuovo', 'primary', 'plus'),
+        ),
+    el(
+      'p',
+      { class: 'footnote' },
+      icon('shield', 16),
+      'Le scorte sono stime basate sulla posologia registrata.',
+    ),
+  ];
+}
