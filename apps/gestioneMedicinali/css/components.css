@@ -195,6 +195,7 @@ legend {
 .field {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 5px;
   font-size: 14px;
@@ -220,6 +221,12 @@ select {
   border: 1px solid var(--border);
   border-radius: 10px;
   font-size: 16px;
+}
+.field input[type='date'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: auto;
+  justify-self: stretch;
 }
 textarea {
   resize: vertical;

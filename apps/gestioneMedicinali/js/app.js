@@ -24,7 +24,19 @@ let toastTimer,
   dirty = false,
   cache = new Map(),
   savedRevision;
+async function requestPersistentStorage() {
+  try {
+    const storage = navigator.storage;
+    const key = 'gestionemedicinali.persistenceRequested';
+    if (!storage?.persist || sessionStorage.getItem(key) || await storage.persisted?.()) return;
+    sessionStorage.setItem(key, '1');
+    await storage.persist();
+  } catch {
+    // Saving to IndexedDB also works when the browser declines the persistence request.
+  }
+}
 const ctx = {
+  storageReady: requestPersistentStorage(),
   date: today(),
   state: null,
   sort: 'rank',

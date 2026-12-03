@@ -67,7 +67,8 @@ export const heading = (name, sub) =>
 export const hint = (text) => el('p', { class: 'hint' }, text);
 export const badge = (text, color = 'neutral') => el('span', { class: 'badge ' + color }, text);
 export const field = (label, control) => el('label', { class: 'field' }, el('span', {}, label), control);
-export const input = (name, value = '', attrs = {}) => el('input', { type: 'text', name, value, ...attrs });
+export const input = (name, value = '', attrs = {}) =>
+  el('input', { type: 'text', name, value, inputmode: attrs.type === 'number' ? 'numeric' : undefined, ...attrs });
 export const number = (name, value, min = 1, max) =>
   input(name, value, { type: 'number', step: 1, min, max, required: true });
 export const qty = (name, value, req = true) => input(name, value, { inputmode: 'decimal', required: req });

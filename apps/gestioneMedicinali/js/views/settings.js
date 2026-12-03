@@ -222,9 +222,16 @@ export function settings(ctx) {
   importer.append(grid(field('File JSON', fileInput), field('Modalità di importazione', importMode)));
   importer.finish();
   const storage = hint('Verifica dello spazio locale…');
+  const retry = button('Richiedi memoria persistente', () => ctx.run(async () => {
+    await navigator.storage.persist();
+    await status();
+  }));
+  retry.hidden = true;
   const status = async () => {
     try {
+      await ctx.storageReady;
       const persisted = await navigator.storage?.persisted?.();
+      retry.hidden = persisted || !navigator.storage?.persist;
       storage.textContent = persisted
         ? 'Memoria persistente concessa.'
         : 'Il browser può liberare lo spazio locale. Puoi salvare un backup manuale.';
@@ -268,16 +275,7 @@ export function settings(ctx) {
         'Su iPhone apri Condividi in Safari e scegli “Aggiungi alla schermata Home”. Su Android usa “Installa app” dal menu di Chrome.',
       ),
       storage,
-      navigator.storage?.persist
-        ? actions(
-            button('Richiedi memoria persistente', () =>
-              ctx.run(async () => {
-                await navigator.storage.persist();
-                await status();
-              }),
-            ),
-          )
-        : null,
+      retry,
       hint('GestioneMedicinali 1.0.0 · Fuso orario Europe/Rome'),
     ),
   ];
