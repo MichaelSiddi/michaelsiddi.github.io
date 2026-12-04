@@ -232,7 +232,8 @@ nav a[aria-current='page'] {
 }
 .easy nav a,
 .easy .hint,
-.easy .field > span {
+.easy .field > span,
+.easy .urgency p {
   font-size: 16px;
 }
 .easy main :is(button, .primary, .secondary, summary) {
@@ -246,6 +247,9 @@ nav a[aria-current='page'] {
 }
 .easy-med .badge {
   justify-self: start;
+}
+.easy .urgency strong {
+  font-size: 18px;
 }
 .easy-med h2 {
   font-size: 22px;

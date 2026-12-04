@@ -51,6 +51,7 @@
 }
 .urgency {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 14px 16px;
@@ -59,6 +60,9 @@
   border-radius: 12px;
   margin: 0 0 28px;
   color: var(--primary);
+}
+.urgency > div {
+  flex: 1 1 13rem;
 }
 .urgency svg {
   flex-shrink: 0;

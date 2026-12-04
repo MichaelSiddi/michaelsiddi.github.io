@@ -56,24 +56,70 @@ export const stockFacts = (r) =>
     ['Data limite richiesta', displayDate(r.deadline)],
   ]);
 export function dashboard(ctx) {
-  const rows = ctx.rows(),
-    today = ctx.date,
-    urgent = rows.filter(
-      (r) =>
-        r.deadline &&
-        r.deadline <= today &&
-        !ctx.state.prescriptionItems.some((i) => i.medicationId === r.med.id && openItem(i)),
+  const rows = ctx.rows();
+  const openIds = new Set(ctx.state.prescriptionItems.filter(openItem).map((i) => i.medicationId));
+  const candidates = rows.filter((r) => r.deadline && !openIds.has(r.med.id));
+  const next = candidates.map((r) => r.deadline).sort()[0];
+  const urgent = candidates.filter((r) => r.deadline <= ctx.date);
+  const shortages = rows.filter((r) => r.rank === 0).length;
+  const low = rows.filter((r) => r.rank === 1 || r.rank === 2).length;
+  const emptyAsNeeded = rows.filter((r) => r.s?.frequencyType === 'as_needed' && r.total === '0').length;
+  const attention = shortages || low || emptyAsNeeded;
+  const status = [];
+  if (shortages)
+    status.push(
+      shortages === 1 ? '1 farmaco con dosi non coperte' : shortages + ' farmaci con dosi non coperte',
     );
+  if (low) status.push(low === 1 ? '1 farmaco in esaurimento' : low + ' farmaci in esaurimento');
+  if (emptyAsNeeded) status.push(emptyAsNeeded + ' al bisogno senza scorta');
+  let forecast = 'Data non disponibile';
+  if (next) {
+    forecast = el('time', { datetime: next }, displayDate(next));
+    if (next < ctx.date) forecast = ['Da preparare ora (termine: ', forecast, ')'];
+    else if (next === ctx.date) forecast = ['Oggi, ', forecast];
+  } else if (rows.some((r) => r.deadline && openIds.has(r.med.id))) {
+    forecast = 'Richiesta già in corso';
+  } else if (rows.length && rows.every((r) => r.s?.frequencyType === 'as_needed')) {
+    forecast = 'Al bisogno';
+  }
+  const overview = el(
+    'section',
+    {
+      class: 'urgency' + (attention || urgent.length ? ' warn' : ''),
+      'aria-label': 'Situazione dei farmaci',
+    },
+    icon(attention || urgent.length ? 'alert' : 'check', 21),
+    el(
+      'div',
+      {},
+      el(
+        'strong',
+        {},
+        !rows.length
+          ? 'Nessun farmaco attivo'
+          : shortages
+            ? 'Dosi non coperte'
+            : attention
+              ? 'Scorte da controllare'
+              : 'Nessuna urgenza',
+      ),
+      rows.length
+        ? el(
+            'p',
+            {},
+            rows.length === 1 ? '1 farmaco attivo' : rows.length + ' farmaci attivi',
+            status.length ? ' · ' + status.join(' · ') : '',
+          )
+        : null,
+      el('p', {}, 'Prossima richiesta prevista: ', forecast),
+    ),
+    urgent.length ? link('Prepara richiesta', 'ricette', 'secondary', 'rx') : null,
+  );
   if (ctx.easy) {
     rows.sort((a, b) => a.rank - b.rank || a.med.name.localeCompare(b.med.name, 'it'));
     return [
       title('I miei farmaci', rows.length ? 'Le scorte sono stimate in base alla posologia.' : ''),
-      urgent.length
-        ? panel(
-            heading('È il momento di chiedere la ricetta'),
-            link('Prepara richiesta', 'ricette', 'primary', 'rx'),
-          )
-        : null,
+      overview,
       rows.map((r) => {
         const prescription = requestStatus(ctx, r);
         return el(
@@ -101,7 +147,6 @@ export function dashboard(ctx) {
           ),
     ];
   }
-  const waiting = new Set(ctx.state.prescriptionItems.filter(openItem).map((i) => i.medicationId)).size;
   const metric = (n, label, symbol) =>
     el(
       'div',
@@ -227,43 +272,19 @@ export function dashboard(ctx) {
       ),
     ),
   );
-  const shortages = rows.filter((r) => r.rank === 0).length;
   return [
     title(
       'Panoramica',
       'Le tue scorte e le prossime richieste.',
       link('Aggiungi farmaco', 'nuovo', 'primary', 'plus'),
     ),
+    overview,
     el(
       'section',
       { class: 'metrics', 'aria-label': 'Riepilogo' },
       metric(rows.length, 'Farmaci attivi', 'pill'),
       metric(urgent.length, 'Da richiedere', 'rx'),
-      metric(waiting, 'In attesa', 'clock'),
-    ),
-    el(
-      'section',
-      { class: 'urgency' + (urgent.length || shortages ? ' warn' : '') },
-      icon(urgent.length || shortages ? 'alert' : 'check', 21),
-      el(
-        'div',
-        {},
-        el(
-          'strong',
-          {},
-          shortages ? 'Dosi non coperte' : urgent.length ? 'Richieste da preparare' : 'Nessuna urgenza',
-        ),
-        el(
-          'p',
-          {},
-          shortages
-            ? shortages + ' farmaci con copertura insufficiente.'
-            : urgent.length
-              ? 'È stata raggiunta la data limite per ' + urgent.length + ' farmaci.'
-              : 'Al momento non ci sono prescrizioni urgenti.',
-        ),
-      ),
-      urgent.length ? link('Prepara richiesta', 'ricette', 'secondary') : null,
+      metric(openIds.size, 'In attesa', 'clock'),
     ),
     el(
       'div',
