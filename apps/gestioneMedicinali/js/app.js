@@ -1,7 +1,7 @@
 import { transaction } from './data/database.js';
 import { reconcile, refreshMedication } from './data/repositories.js';
 import { today, displayDate } from './utils/dates.js';
-import { fmt, decimal } from './utils/quantities.js';
+import { amount, fmt, decimal } from './utils/quantities.js';
 import { summary } from './domain/stock-engine.js';
 import { posology } from './domain/schedule-engine.js';
 import { section, route, routes } from './router.js';
@@ -28,7 +28,7 @@ async function requestPersistentStorage() {
   try {
     const storage = navigator.storage;
     const key = 'gestionemedicinali.persistenceRequested';
-    if (!storage?.persist || sessionStorage.getItem(key) || await storage.persisted?.()) return;
+    if (!storage?.persist || sessionStorage.getItem(key) || (await storage.persisted?.())) return;
     sessionStorage.setItem(key, '1');
     await storage.persist();
   } catch {
@@ -40,6 +40,9 @@ const ctx = {
   date: today(),
   state: null,
   sort: 'rank',
+  get easy() {
+    return ctx.state.settings.mode === 'easy';
+  },
   med() {
     return ctx.state.medications.find(
       (m) =>
@@ -117,6 +120,14 @@ const ctx = {
         const therapy = next.schedules
           .filter((s) => s.medicationId === id && !s.replaced && (!s.validTo || s.validTo > day))
           .sort((a, b) => a.validFrom.localeCompare(b.validFrom));
+        const facts = dl([
+          ['Rilevazione iniziale', displayDate(med.baselineDate)],
+          ['Scorta precedente', before ? fmt(before.total) + ' ' + med.unit : '—'],
+          ['Nuova scorta', fmt(r.total) + ' ' + med.unit],
+          ['Confezioni integre', r.intact],
+          ['Ricorrenze ricalcolate', changes.length],
+          ['Prima dose non coperta', displayDate(r.first)],
+        ]);
         content.append(
           el('strong', {}, med.name + ' ' + med.strength),
           ...therapy.map((s) =>
@@ -127,14 +138,12 @@ const ctx = {
                 (s.validTo ? ' fino al ' + displayDate(s.validTo) + ' escluso' : ''),
             ),
           ),
-          dl([
-            ['Rilevazione iniziale', displayDate(med.baselineDate)],
-            ['Scorta precedente', before ? fmt(before.total) + ' ' + med.unit : '—'],
-            ['Nuova scorta', fmt(r.total) + ' ' + med.unit],
-            ['Confezioni integre', r.intact],
-            ['Ricorrenze ricalcolate', changes.length],
-            ['Prima dose non coperta', displayDate(r.first)],
-          ]),
+          ...(ctx.easy && !old
+            ? [
+                el('p', {}, 'Scorta stimata: ' + amount(r.total, med.unit)),
+                details('Dettagli della scorta', facts),
+              ]
+            : [facts]),
         );
         if (changes.length)
           content.append(
@@ -217,15 +226,26 @@ const views = {
 function render() {
   if (!ctx.state) return;
   let key = route();
-  if (!Object.hasOwn(routes, key) && key !== 'nuovo' && !ctx.med()) {
-    ctx.go('farmaci');
+  const easyPages = ['home', 'ricette', 'impostazioni', 'nuovo', 'carico', 'rettifica'];
+  if (
+    ctx.easy &&
+    (!easyPages.includes(key) ||
+      (key === 'rettifica' && (!ctx.med() || ctx.summary(ctx.med()).s?.frequencyType !== 'as_needed')))
+  ) {
+    location.replace('#home');
     return;
   }
-  const parent = section(key),
+  if (!Object.hasOwn(routes, key) && key !== 'nuovo' && !ctx.med()) {
+    ctx.go(ctx.easy ? 'home' : 'farmaci');
+    return;
+  }
+  document.body.classList.toggle('easy', ctx.easy);
+  const parent = ctx.easy && !Object.hasOwn(routes, key) ? 'home' : section(key),
     [label, symbol] = routes[parent];
   savedRevision = ctx.state.metadata.revision;
   dirty = false;
   for (const a of document.querySelectorAll('nav a')) {
+    a.hidden = ctx.easy && !easyPages.includes(a.hash.slice(1));
     if (a.hash === '#' + parent) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }

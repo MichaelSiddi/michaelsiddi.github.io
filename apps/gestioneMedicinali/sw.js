@@ -1,5 +1,5 @@
 const prefix = 'GestioneMedicinali.' + self.registration.scope + '.';
-const cacheName = prefix + '1.0.2';
+const cacheName = prefix + '1.1.0';
 const shell = [
   './',
   './index.html',

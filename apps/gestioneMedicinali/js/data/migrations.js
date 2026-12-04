@@ -19,6 +19,7 @@ export function emptyState() {
       leadBusinessDays: 5,
       groupingDays: 7,
       theme: 'system',
+      mode: 'advanced',
       includeRemainingDays: false,
     },
     metadata: { id: 'metadata', schemaVersion: version, revision: 0, lastReconciledDate: null },

@@ -13,3 +13,10 @@ export function decimal(n) {
 }
 export const fmt = (value) => String(value).replace('.', ',');
 export const canonical = (value) => decimal(units(value));
+
+const plurals = new Map([
+  ['compressa', 'compresse'], ['capsula', 'capsule'], ['bustina', 'bustine'], ['fiala', 'fiale'],
+  ['iniezione', 'iniezioni'], ['goccia', 'gocce'], ['dose', 'dosi'],
+]);
+export const amount = (quantity, unit) =>
+  fmt(quantity) + ' ' + (Number(quantity) === 1 ? unit : plurals.get(unit) ?? unit);

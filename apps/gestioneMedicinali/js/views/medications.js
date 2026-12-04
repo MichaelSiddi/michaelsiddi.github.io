@@ -7,6 +7,7 @@ import {
   heading,
   actions,
   badge,
+  details,
   select,
   hint,
   input,
@@ -24,7 +25,7 @@ import {
 import { createMedication, profile, setSchedule, addBoxes, stockAction } from '../data/repositories.js';
 import { frequencies, posology, weekNames } from '../domain/schedule-engine.js';
 import { openItem } from '../domain/prescription-engine.js';
-import { fmt, decimal } from '../utils/quantities.js';
+import { amount, fmt, decimal } from '../utils/quantities.js';
 import { check } from '../utils/validation.js';
 import { displayDate } from '../utils/dates.js';
 import { stockBadge, strength } from './dashboard.js';
@@ -224,7 +225,7 @@ export function medicationForm(ctx, mode) {
         description: reactivate
           ? 'Conferma che le confezioni e i residui indicati corrispondono alle scorte presenti.'
           : 'Verifica i dati prima del salvataggio.',
-        route: 'dettaglio',
+        route: ctx.easy ? 'home' : 'dettaglio',
       },
     );
   }, 'Verifica riepilogo');
@@ -239,7 +240,9 @@ export function medicationForm(ctx, mode) {
           custom,
           field('Unità per scatola', qty('defaultPackageSize', med ? fmt(med.defaultPackageSize) : '28')),
         ),
-        field('Note (facoltative)', el('textarea', { name: 'notes', value: med?.notes || '' })),
+        ctx.easy
+          ? null
+          : field('Note (facoltative)', el('textarea', { name: 'notes', value: med?.notes || '' })),
       ),
     );
   if (mode === 'modifica' && med.status === 'active') f.append(change);
@@ -252,7 +255,9 @@ export function medicationForm(ctx, mode) {
     f.append(
       formSection(
         'Scorte iniziali',
-        grid(field('Data della rilevazione', baseline), field('Modalità', boxMode)),
+        ctx.easy
+          ? hint('Scorte presenti oggi, ' + displayDate(ctx.date) + '.')
+          : grid(field('Data della rilevazione', baseline), field('Modalità', boxMode)),
         simple,
         detailed,
         hint('Indica il residuo prima del consumo programmato del giorno di rilevazione.'),
@@ -260,7 +265,7 @@ export function medicationForm(ctx, mode) {
       ),
     );
   }
-  f.finish(link('Annulla', med ? 'dettaglio' : 'farmaci', 'plain'));
+  f.finish(link('Annulla', ctx.easy ? 'home' : med ? 'dettaglio' : 'farmaci', 'plain'));
   return [
     title(
       initial ? 'Aggiungi farmaco' : reactivate ? 'Riattiva terapia' : 'Modifica farmaco',
@@ -315,6 +320,7 @@ export function stockForm(ctx, load) {
     async (_, d) => {
       const data = Object.fromEntries(d);
       data.count = Number(data.count);
+      if (ctx.easy && !load) data.type = 'manual';
       await ctx.save(
         (state, now) => {
           const m = state.medications.find((v) => v.id === med.id);
@@ -326,54 +332,71 @@ export function stockForm(ctx, load) {
           from: data.date,
           preview: data.date < ctx.date || data.type === 'remove',
           title: 'Anteprima del ricalcolo',
-          route: 'dettaglio',
+          route: ctx.easy ? (data.requestItemId ? 'ricette' : 'home') : 'dettaglio',
         },
       );
     },
-    load ? 'Registra carico' : 'Registra operazione',
+    ctx.easy ? (load ? 'Salva scatole' : 'Salva consumo') : load ? 'Registra carico' : 'Registra operazione',
   );
   const items = ctx.state.prescriptionItems.filter(
     (i) => i.medicationId === med.id && openItem(i) && i.status === 'received',
   );
-  f.append(
-    formSection(
-      load ? 'Nuove confezioni' : 'Movimento di scorta',
-      grid(
-        field(load ? 'Data di acquisto' : 'Data effettiva', date),
-        ...(load
-          ? [
-              field('Numero di scatole', number('count', 1, 1, 10000)),
-              field('Capacità per scatola', qty('capacity', fmt(med.defaultPackageSize))),
-              field(
-                'Scadenza (facoltativa)',
-                input('expirationDate', '', { placeholder: 'AAAA-MM o AAAA-MM-GG' }),
-              ),
-              field(
-                'Associa a prescrizione',
-                select(
-                  'requestItemId',
-                  [
-                    ['', 'Nessuna'],
-                    ...items.map((i) => [
-                      i.id,
-                      displayDate(i.receivedAt.slice(0, 10)) +
-                        ' · ' +
-                        i.purchasedPackages +
-                        '/' +
-                        (i.requestedPackages ?? '—') +
-                        ' scatole',
-                    ]),
-                  ],
-                  ctx.requestItemId,
-                ),
-              ),
-            ]
-          : [field('Operazione', type), boxField, qField]),
+  const when = field(load ? 'Data di acquisto' : 'Data effettiva', date);
+  const note = field('Nota (facoltativa)', el('textarea', { name: 'note' }));
+  if (load) {
+    const count = field('Numero di scatole', number('count', 1, 1, 10000));
+    const capacity = field('Capacità per scatola', qty('capacity', fmt(med.defaultPackageSize)));
+    const expiry = field(
+      'Scadenza (facoltativa)',
+      input('expirationDate', '', { placeholder: 'AAAA-MM o AAAA-MM-GG' }),
+    );
+    const request = field(
+      'Associa a prescrizione',
+      select(
+        'requestItemId',
+        [
+          ['', 'Nessuna'],
+          ...items.map((i) => [
+            i.id,
+            displayDate(i.receivedAt.slice(0, 10)) +
+              ' · ' +
+              i.purchasedPackages +
+              '/' +
+              (i.requestedPackages ?? '—') +
+              ' scatole',
+          ]),
+        ],
+        ctx.requestItemId,
       ),
-      load ? null : phase,
-      field('Nota (facoltativa)', el('textarea', { name: 'note' })),
-    ),
-  );
-  f.finish(link('Annulla', 'dettaglio', 'plain'));
-  return [title(load ? 'Aggiungi scatole' : 'Rettifica e consumi', strength(med)), f];
+    );
+    f.append(
+      formSection(
+        'Nuove confezioni',
+        ...(ctx.easy
+          ? [
+              count,
+              hint('Formato abituale della scatola: ' + amount(med.defaultPackageSize, med.unit) + '.'),
+              items.length ? request : null,
+              details('Data, formato e scadenza', grid(when, capacity, expiry), note),
+            ]
+          : [grid(when, count, capacity, expiry, request), note]),
+      ),
+    );
+  } else {
+    f.append(
+      ctx.easy
+        ? formSection('Consumo al bisogno', field('Quantità utilizzata (' + med.unit + ')', quantity), when)
+        : formSection(
+            'Movimento di scorta',
+            grid(when, field('Operazione', type), boxField, qField),
+            phase,
+            note,
+          ),
+    );
+  }
+  f.finish(link('Annulla', ctx.easy ? 'home' : 'dettaglio', 'plain'));
+  return [
+    title(load ? 'Aggiungi scatole' : ctx.easy ? 'Registra consumo' : 'Rettifica e consumi', strength(med)),
+    f,
+  ];
 }

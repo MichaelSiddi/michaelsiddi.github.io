@@ -128,7 +128,9 @@ export function prescriptions(ctx) {
               : 'Selezione manuale',
         ),
       ),
-      field('Scatole', count),
+      ctx.easy
+        ? details('Numero di scatole (facoltativo)', field('Scatole', count))
+        : field('Scatole', count),
     );
   });
   const hello = input('saluto', draft.hello, { required: true }),
@@ -145,31 +147,34 @@ export function prescriptions(ctx) {
       () => (box.checked = draft.remaining),
     );
   };
-  const composer = form(async () => {
-    const selection = selected();
-    check(
-      selection.length && selection.every((r) => r.count === null || integer(r.count, 1)),
-      'Seleziona almeno un farmaco e verifica il numero di scatole.',
-    );
-    await ctx.save(
-      (state, now) => {
-        sendRequest(state, selection, area.value, now);
-      },
-      {
-        preview: true,
-        title: 'Confermare l’invio?',
-        description:
-          'Conferma di aver già inviato il messaggio al medico.' +
-          (selection.some((r) => items.some((i) => openItem(i) && i.medicationId === r.med.id))
-            ? ' La selezione comprende farmaci con una richiesta già aperta.'
-            : ''),
-        after: () => {
-          ctx.draft = null;
+  const composer = form(
+    async () => {
+      const selection = selected();
+      check(
+        selection.length && selection.every((r) => r.count === null || integer(r.count, 1)),
+        'Seleziona almeno un farmaco e verifica il numero di scatole.',
+      );
+      await ctx.save(
+        (state, now) => {
+          sendRequest(state, selection, area.value, now);
         },
-        route: 'ricette',
-      },
-    );
-  }, 'Conferma invio');
+        {
+          preview: true,
+          title: 'Confermare l’invio?',
+          description:
+            'Conferma di aver già inviato il messaggio al medico.' +
+            (selection.some((r) => items.some((i) => openItem(i) && i.medicationId === r.med.id))
+              ? ' La selezione comprende farmaci con una richiesta già aperta.'
+              : ''),
+          after: () => {
+            ctx.draft = null;
+          },
+          route: 'ricette',
+        },
+      );
+    },
+    ctx.easy ? 'Ho inviato il messaggio' : 'Conferma invio',
+  );
   composer.append(
     heading(
       'Prepara richiesta',
@@ -178,23 +183,35 @@ export function prescriptions(ctx) {
         : 'Seleziona i farmaci da richiedere al medico.',
     ),
     ...lines,
-    field('Saluto', hello),
-    remain,
+    ...(ctx.easy
+      ? [details('Personalizza il messaggio', field('Saluto', hello), remain)]
+      : [field('Saluto', hello), remain]),
     field('Messaggio al medico', area),
-    actions(
-      button('Copia', () => copyText(area, ctx.toast)),
-      button('Email', () => {
-        location.href =
-          'mailto:?subject=' +
-          encodeURIComponent('Richiesta di prescrizione') +
-          '&body=' +
-          encodeURIComponent(area.value);
-      }),
-      button('WhatsApp', () =>
-        window.open('https://wa.me/?text=' + encodeURIComponent(area.value), '_blank', 'noopener,noreferrer'),
-      ),
-      navigator.share ? button('Condividi', () => ctx.run(() => shareText(area.value))) : null,
-    ),
+    ctx.easy
+      ? actions(
+          navigator.share
+            ? button('Condividi messaggio', () => ctx.run(() => shareText(area.value)), 'primary')
+            : null,
+          button('Copia messaggio', () => copyText(area, ctx.toast)),
+        )
+      : actions(
+          button('Copia', () => copyText(area, ctx.toast)),
+          button('Email', () => {
+            location.href =
+              'mailto:?subject=' +
+              encodeURIComponent('Richiesta di prescrizione') +
+              '&body=' +
+              encodeURIComponent(area.value);
+          }),
+          button('WhatsApp', () =>
+            window.open(
+              'https://wa.me/?text=' + encodeURIComponent(area.value),
+              '_blank',
+              'noopener,noreferrer',
+            ),
+          ),
+          navigator.share ? button('Condividi', () => ctx.run(() => shareText(area.value))) : null,
+        ),
   );
   composer.finish();
   function itemRow(i) {
@@ -264,6 +281,16 @@ export function prescriptions(ctx) {
           )
         : null,
     );
+  }
+  if (ctx.easy) {
+    const open = items.filter(openItem);
+    return [
+      title('Ricette', ''),
+      ...(open.length ? [heading('Richieste in corso'), ...open.map(itemRow)] : []),
+      rows.length
+        ? panel(open.length && !auto.length ? details('Prepara una nuova richiesta', composer) : composer)
+        : panel(empty('Nessun farmaco attivo', 'Aggiungi un farmaco dalla Home per chiedere la ricetta.')),
+    ];
   }
   return [
     title('Ricette', 'Prepara il messaggio e segui le prescrizioni per ogni farmaco.'),

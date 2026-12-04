@@ -1,6 +1,20 @@
-import { el, icon, title, button, link, heading, actions, badge, dl, details, select, hint } from './ui.js';
+import {
+  el,
+  icon,
+  title,
+  button,
+  link,
+  heading,
+  panel,
+  actions,
+  badge,
+  dl,
+  details,
+  select,
+  hint,
+} from './ui.js';
 import { posology } from '../domain/schedule-engine.js';
-import { fmt, decimal } from '../utils/quantities.js';
+import { amount, fmt, decimal } from '../utils/quantities.js';
 import { displayDate } from '../utils/dates.js';
 import { openItem, statusNames } from '../domain/prescription-engine.js';
 export const strength = (m) => m.name + ' ' + m.strength;
@@ -50,6 +64,43 @@ export function dashboard(ctx) {
         r.deadline <= today &&
         !ctx.state.prescriptionItems.some((i) => i.medicationId === r.med.id && openItem(i)),
     );
+  if (ctx.easy) {
+    rows.sort((a, b) => a.rank - b.rank || a.med.name.localeCompare(b.med.name, 'it'));
+    return [
+      title('I miei farmaci', rows.length ? 'Le scorte sono stimate in base alla posologia.' : ''),
+      urgent.length
+        ? panel(
+            heading('È il momento di chiedere la ricetta'),
+            link('Prepara richiesta', 'ricette', 'primary', 'rx'),
+          )
+        : null,
+      rows.map((r) => {
+        const prescription = requestStatus(ctx, r);
+        return el(
+          'article',
+          { class: 'card easy-med' },
+          r.rank === 1 ? badge('In esaurimento', 'warn') : stockBadge(r),
+          el('h2', {}, strength(r.med)),
+          el('p', {}, posology(r.s, r.med.unit)),
+          el('p', {}, 'Scorta stimata: ', el('strong', {}, amount(r.total, r.med.unit))),
+          r.first ? el('p', {}, 'Prima dose non coperta: ' + displayDate(r.first)) : null,
+          prescription !== 'Nessuna aperta' ? el('p', {}, 'Ricetta: ' + prescription) : null,
+          actions(
+            button('Aggiungi scatole', () => ctx.go('carico', r.med.id), 'secondary', 'plus'),
+            r.s?.frequencyType === 'as_needed'
+              ? button('Registra consumo', () => ctx.go('rettifica', r.med.id))
+              : null,
+          ),
+        );
+      }),
+      rows.length
+        ? link('Aggiungi farmaco', 'nuovo', 'secondary', 'plus')
+        : panel(
+            heading('Aggiungi il tuo primo farmaco', 'Tieni a portata di mano la confezione e la posologia.'),
+            link('Aggiungi farmaco', 'nuovo', 'primary', 'plus'),
+          ),
+    ];
+  }
   const waiting = new Set(ctx.state.prescriptionItems.filter(openItem).map((i) => i.medicationId)).size;
   const metric = (n, label, symbol) =>
     el(

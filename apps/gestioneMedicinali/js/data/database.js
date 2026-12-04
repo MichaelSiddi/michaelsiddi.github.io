@@ -53,6 +53,7 @@ export async function transaction(change) {
       req.onsuccess = () => {
         stored[k] = new Map(req.result.map((r) => [r.id, JSON.stringify(r)]));
         state[k] = collections.includes(k) ? req.result : req.result[0] || state[k];
+        if (k === 'settings' && state.settings.mode === undefined) state.settings.mode = 'advanced';
         if (--remaining || !change) return;
         try {
           if (change(state) === false) return;

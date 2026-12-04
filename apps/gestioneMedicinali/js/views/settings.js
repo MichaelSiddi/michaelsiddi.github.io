@@ -40,7 +40,27 @@ export function settings(ctx) {
       { route: 'impostazioni' },
     );
   }, 'Salva impostazioni');
+  const mode = select(
+    'mode',
+    [
+      ['easy', 'Facile'],
+      ['advanced', 'Avanzata'],
+    ],
+    s.mode,
+  );
+  const applyMode = el('button', { type: 'submit', class: 'primary', hidden: true }, 'Applica modalità');
+  mode.onchange = () => {
+    applyMode.hidden = mode.value === s.mode;
+  };
   f.append(
+    formSection(
+      'Come vuoi usare l’app?',
+      field('Modalità', mode),
+      hint('Facile mostra i farmaci, le scorte e le ricette. Puoi cambiare modalità in qualsiasi momento.'),
+      applyMode,
+    ),
+  );
+  const preferences = [
     formSection(
       'Paziente',
       grid(
@@ -88,7 +108,8 @@ export function settings(ctx) {
         ),
       ),
     ),
-  );
+  ];
+  f.append(...(ctx.easy ? [details('Preferenze personali', preferences)] : preferences));
   f.finish();
   function getPDF() {
     return new File([activeMedicationPDF(ctx.state, ctx.date)], 'Farmaci_assunti_' + ctx.date + '.pdf', {
@@ -181,7 +202,9 @@ export function settings(ctx) {
             ' · finestra ' +
             v.groupingDays +
             ' · tema ' +
-            v.theme
+            v.theme +
+            ' · modalità ' +
+            (v.mode === 'easy' ? 'facile' : 'avanzata')
           );
         }
         const names = (part.medications || []).map((m) => m.name + ' ' + m.strength).join(', ');
@@ -222,10 +245,12 @@ export function settings(ctx) {
   importer.append(grid(field('File JSON', fileInput), field('Modalità di importazione', importMode)));
   importer.finish();
   const storage = hint('Verifica dello spazio locale…');
-  const retry = button('Richiedi memoria persistente', () => ctx.run(async () => {
-    await navigator.storage.persist();
-    await status();
-  }));
+  const retry = button('Richiedi memoria persistente', () =>
+    ctx.run(async () => {
+      await navigator.storage.persist();
+      await status();
+    }),
+  );
   retry.hidden = true;
   const status = async () => {
     try {
@@ -240,43 +265,46 @@ export function settings(ctx) {
     }
   };
   status();
+  const backupPanel = panel(
+    heading('Backup e ripristino', 'Esporta o ripristina l’intero archivio da un file JSON.'),
+    actions(
+      button('Esporta backup', () => ctx.run(() => exportJSON(false))),
+      navigator.canShare ? button('Condividi backup', () => ctx.run(() => exportJSON(true))) : null,
+    ),
+    importer,
+  );
+  const pdfPanel = panel(
+    heading('Farmaci assunti', 'PDF A4 con nome, dosaggio e posologia dei farmaci attivi.'),
+    actions(
+      button(
+        'Scarica PDF',
+        () =>
+          ctx.run(() => {
+            const file = getPDF();
+            download(file, file.name);
+          }),
+        'secondary',
+        'document',
+      ),
+      canShareFile(new File([], 'prova.pdf', { type: 'application/pdf' }))
+        ? button('Condividi PDF', () => ctx.run(() => shareFile(getPDF())))
+        : null,
+    ),
+  );
+  const storagePanel = panel(
+    heading('Installazione e memoria'),
+    hint(
+      'Su iPhone apri Condividi in Safari e scegli “Aggiungi alla schermata Home”. Su Android usa “Installa app” dal menu di Chrome.',
+    ),
+    storage,
+    retry,
+    hint('GestioneMedicinali 1.1.0 · Fuso orario Europe/Rome'),
+  );
   return [
     title('Impostazioni', 'Dati personali e preferenze del tuo archivio.'),
     f,
-    panel(
-      heading('Backup e ripristino', 'Esporta o ripristina l’intero archivio da un file JSON.'),
-      actions(
-        button('Esporta backup', () => ctx.run(() => exportJSON(false))),
-        navigator.canShare ? button('Condividi backup', () => ctx.run(() => exportJSON(true))) : null,
-      ),
-      importer,
-    ),
-    panel(
-      heading('Farmaci assunti', 'PDF A4 con nome, dosaggio e posologia dei farmaci attivi.'),
-      actions(
-        button(
-          'Scarica PDF',
-          () =>
-            ctx.run(() => {
-              const file = getPDF();
-              download(file, file.name);
-            }),
-          'secondary',
-          'document',
-        ),
-        canShareFile(new File([], 'prova.pdf', { type: 'application/pdf' }))
-          ? button('Condividi PDF', () => ctx.run(() => shareFile(getPDF())))
-          : null,
-      ),
-    ),
-    panel(
-      heading('Installazione e memoria'),
-      hint(
-        'Su iPhone apri Condividi in Safari e scegli “Aggiungi alla schermata Home”. Su Android usa “Installa app” dal menu di Chrome.',
-      ),
-      storage,
-      retry,
-      hint('GestioneMedicinali 1.0.0 · Fuso orario Europe/Rome'),
-    ),
+    ...(ctx.easy
+      ? [pdfPanel, details('Backup e memoria', backupPanel, storagePanel)]
+      : [backupPanel, pdfPanel, storagePanel]),
   ];
 }

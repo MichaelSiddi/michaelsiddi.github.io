@@ -11,6 +11,7 @@ export function checkSettings(s) {
     ['patientFirstName', 'patientLastName', 'doctorLastName'].every((k) => typeof s[k] === 'string') &&
       ['F', 'M'].includes(s.doctorGender) &&
       ['system', 'light', 'dark'].includes(s.theme) &&
+      ['advanced', 'easy'].includes(s.mode) &&
       typeof s.includeRemainingDays === 'boolean',
     'Impostazioni non valide.',
   );
@@ -183,7 +184,7 @@ export function createMedication(state, data, today, now) {
   return med;
 }
 export function stockAction(state, med, data, today, now) {
-  const { type, date, note, packageId } = data;
+  const { type, date, note = '', packageId } = data;
   check(
     validDate(date) && date >= med.baselineDate && date <= today,
     'La data deve essere compresa tra la rilevazione e oggi.',

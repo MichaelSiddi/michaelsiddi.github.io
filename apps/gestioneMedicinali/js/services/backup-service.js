@@ -42,6 +42,7 @@ export function readBackup(raw, today) {
   );
   const at = romeDay(new Date(file.exportedAt));
   const state = Object.fromEntries(Object.keys(emptyState()).map((k) => [k, file[k]]));
+  if (state.settings && state.settings.mode === undefined) state.settings.mode = 'advanced';
   validate(state, at);
   return state;
 }
