@@ -1,7 +1,7 @@
 import { calendarDay, dailyBalances, readLedger, storeRecord } from './ledger.js';
 import { roundResults, apply, newGame, view, prizes, pots, ready, sold, defaultStun } from './game.js';
 import { isRoom, connectRoom } from './room.js';
-import { smorfia } from './smorfia.js';
+import { numberCall } from './smorfia.js';
 
 const app = document.querySelector('#app'),
   dialog = document.querySelector('#dialog');
@@ -145,6 +145,7 @@ function receive(next, id) {
   else if (changed) showDraw(last);
   else if (modal === 'prizes') showPrizes();
   else if (modal === 'draw' && !last) shut();
+  else if (modal === 'draw' && previous.smorfia !== next.smorfia) showDraw(drawNumber);
 }
 function saveHost() {
   write('host.' + room, { game, keys });
@@ -734,14 +735,11 @@ function shut() {
 }
 function showDraw(n) {
   drawNumber = n;
-  const call = smorfia[n];
-  const text =
-    state.smorfia === 'off'
-      ? ''
-      : '<h3>' +
-        h(call[state.smorfia === 'nap' ? 0 : lang === 'en' ? 2 : 1]) +
-        '</h3>' +
-        (state.smorfia === 'nap' ? '<p>' + h(call[lang === 'it' ? 1 : 2]) + '</p>' : '');
+  const [call, italian, english] = numberCall(n, state.smorfia, lang);
+  const callLang = state.smorfia === 'arbus' ? 'sc' : state.smorfia === 'nap' ? 'nap' : lang;
+  const text = (call ? '<h3 lang="' + h(callLang) + '">' + h(call) + '</h3>' : '') +
+    (italian ? '<p lang="it">' + h(italian) + '</p>' : '') +
+    (english ? '<p lang="en">' + h(english) + '</p>' : '');
   openModal(
     'draw',
     t('Numero estratto', 'Number drawn'),
@@ -976,7 +974,19 @@ function settings() {
   openModal(
     'settings',
     t('Impostazioni', 'Settings'),
-    '<form id="settings"><fieldset' +
+    '<form id="settings"><label>' +
+      t('Smorfia', 'Number calls') +
+      '<select name="smorfia"' + disabled(!owner() || state.phase === 'finished') + '>' +
+      [
+        ['pop', t('Tombola popolare italiana', 'Italian folk tombola')],
+        ['nap', 'Napoletana'],
+        ['it', t('Napoletana in italiano', 'Neapolitan in English')],
+        ['arbus', t('Sarda di Arbus (8 voci)', 'Sardinian from Arbus (8 calls)')],
+        ['off', t('Disattivata', 'Off')],
+      ]
+        .map(([v, n]) => '<option value="' + v + '"' + selected(v, state.smorfia) + '>' + n + '</option>')
+        .join('') +
+      '</select></label><fieldset' +
       disabled(!edit) +
       '><legend>' +
       t('Regole del turno', 'Round rules') +
@@ -984,17 +994,7 @@ function settings() {
       t('Prezzo per cartella (€)', 'Price per card (€)') +
       '<input name="price" type="number" min="0" max="1000" step=".01" required value="' +
       (state.price / 100).toFixed(2) +
-      '"></label><label>' +
-      t('Smorfia', 'Number calls') +
-      '<select name="smorfia">' +
-      [
-        ['nap', 'Napoletana'],
-        ['it', t('Italiana', 'Italian')],
-        ['off', t('Disattivata', 'Off')],
-      ]
-        .map(([v, n]) => '<option value="' + v + '"' + selected(v, state.smorfia) + '>' + n + '</option>')
-        .join('') +
-      '</select></label><p>' +
+      '"></label><p>' +
       t('Ripartizione montepremi (totale 100%)', 'Prize split (total 100%)') +
       '</p><div class="splits">' +
       prizes
@@ -1291,17 +1291,19 @@ document.addEventListener('submit', (event) => {
         tell('Inserisci un indirizzo STUN o TURN valido.', 'Enter a valid STUN or TURN address.');
         return;
       }
+      const smorfia = d.get('smorfia');
+      let action = smorfia && smorfia !== state.smorfia ? { type: 'smorfia', value: smorfia } : null;
       if (d.has('price')) {
         const split = d.getAll('split').map(Number);
         if (split.reduce((a, b) => a + b, 0) !== 100) {
           tell('Le percentuali devono sommare 100.', 'Percentages must total 100.');
           return;
         }
-        const price = Math.round(Number(d.get('price')) * 100),
-          smorfia = d.get('smorfia');
-        if (price !== state.price || smorfia !== state.smorfia || split.some((n, i) => n !== state.split[i]))
-          send({ type: 'settings', price, split, smorfia });
+        const price = Math.round(Number(d.get('price')) * 100);
+        if (price !== state.price || split.some((n, i) => n !== state.split[i]))
+          action = { type: 'settings', price, split, smorfia };
       }
+      if (action) send(action);
       network = { stun, turn, user: d.get('user'), password: d.get('password') };
       write('network', network);
       shut();

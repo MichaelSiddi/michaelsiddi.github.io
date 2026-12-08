@@ -1,4 +1,5 @@
 import { calendarDay } from './ledger.js';
+import { callModes } from './smorfia.js';
 export const prizes = ['Ambo', 'Terno', 'Quaterna', 'Cinquina', 'Tombola'];
 export const defaultStun = 'stun:stun.l.google.com:19302';
 export const integer = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
@@ -47,7 +48,7 @@ export function newGame(name, solo) {
     players: [player('host', name)],
     price: 100,
     split: [10, 15, 20, 25, 30],
-    smorfia: 'nap',
+    smorfia: 'pop',
     physicalBag: false,
     draws: [],
     awards: [],
@@ -145,11 +146,15 @@ export function apply(s, id, a) {
         a.split.length !== 5 ||
         !a.split.every((n) => integer(n, 0, 100)) ||
         a.split.reduce((x, y) => x + y, 0) !== 100 ||
-        !['off', 'nap', 'it'].includes(a.smorfia)
+        !callModes.includes(a.smorfia)
       )
         return false;
       Object.assign(s, { price: a.price, split: a.split.slice(), smorfia: a.smorfia });
       s.players.forEach((p) => (p.ready = !!p.atTable));
+      break;
+    case 'smorfia':
+      if (!host || s.phase === 'finished' || !callModes.includes(a.value)) return false;
+      s.smorfia = a.value;
       break;
     case 'ready':
       if (!lobby || typeof a.value !== 'boolean') return false;

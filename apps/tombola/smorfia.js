@@ -94,3 +94,35 @@ export const smorfia = [
   ["’A vecchia", "La vecchia", "The old woman"],
   ["’A paura", "La paura", "Fear"],
 ];
+
+export const callModes = ['pop', 'nap', 'it', 'arbus', 'off'];
+
+const popular = {
+  27: ['La paga', 'Payday'],
+  44: ['Le seggioline', 'The little chairs'],
+  77: ['Le gambe delle donne', 'Women’s legs'],
+  88: ['Le tette', 'Boobs'],
+};
+
+// The published account of the Museo Antonio Corda game identifies these eight calls.
+const arbus = {
+  39: ['Su meri', 'Il proprietario', 'The owner'],
+  43: ['Su casiddu', 'L’arnia di sughero', 'The cork beehive'],
+  45: ['Sa musciglia', 'Il tascapane', 'The haversack'],
+  66: ['Sa pingiada', 'La pentola', 'The cooking pot'],
+  77: ['Su baddarincu', 'La trottola', 'The spinning top'],
+  84: ['Sa frullana', 'La falce da fieno', 'The scythe'],
+  86: ['Su carru', 'Il carro', 'The cart'],
+  87: ['Sa mariga', 'La brocca', 'The jug'],
+};
+
+export function numberCall(n, mode, lang) {
+  if (mode === 'off') return [];
+  const english = lang === 'en';
+  if (mode === 'nap' || mode === 'arbus') {
+    const entry = mode === 'nap' ? smorfia[n] : arbus[n];
+    return entry ? entry.slice(0, english ? 3 : 2) : [];
+  }
+  if (mode === 'pop' && popular[n]) return [popular[n][english ? 1 : 0]];
+  return [smorfia[n][english ? 2 : 1]];
+}

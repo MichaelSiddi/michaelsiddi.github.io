@@ -1,4 +1,5 @@
 import { validRecord } from './ledger.js';
+import { callModes } from './smorfia.js';
 import { apply, integer, player, view } from './game.js';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -34,7 +35,7 @@ export function validSnapshot(s, id) {
     knownId(s.caller) &&
     integer(s.round, 1, Number.MAX_SAFE_INTEGER) &&
     ['lobby', 'playing', 'finished'].includes(s.phase) &&
-    ['off', 'nap', 'it'].includes(s.smorfia) &&
+    callModes.includes(s.smorfia) &&
     integer(s.price, 0, 100000) &&
     list(s.split, 5, (n) => integer(n, 0, 100)) &&
     s.split.length === 5 &&
