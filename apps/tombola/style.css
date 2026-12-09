@@ -645,11 +645,50 @@ summary {
   padding: 1px 5px;
   border-radius: 4px;
 }
+.card-strip {
+  display: flex;
+  align-items: flex-start;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  margin-bottom: 16px;
+}
+.panel:has(.card-strip) {
+  min-width: 0;
+}
 .card-list {
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 14px;
-  margin-bottom: 16px;
+}
+.player-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: #eaf0e2;
+  color: var(--forest);
+  border-radius: 8px;
+}
+.player-status b {
+  font-size: 1.25rem;
+}
+.guest-draw .draw-token {
+  width: auto;
+  height: auto;
+  margin: 0;
+  display: block;
+  font-size: 2rem;
+  background: none;
+  border: 0;
+  box-shadow: none;
 }
 .ticket {
   overflow: hidden;
@@ -691,8 +730,7 @@ summary {
   gap: 16px;
   margin: 14px 0;
 }
-.card-list + .prizebar,
-.pager + .prizebar {
+.card-strip + .prizebar {
   max-width: 760px;
 }
 dialog {

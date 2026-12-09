@@ -1,5 +1,5 @@
 const prefix = 'tombola:' + self.registration.scope + ':';
-const cacheName = prefix + 'workspace-version-7';
+const cacheName = prefix + 'workspace-version-10';
 const shell = [
   './',
   './index.html',

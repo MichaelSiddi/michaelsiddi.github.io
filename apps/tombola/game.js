@@ -39,6 +39,11 @@ export function cartella() {
 export function player(id, name) {
   return { id, name, digital: 0, paper: 0, mode: 'auto', ready: false, online: true, cards: [], marks: [] };
 }
+export function nameInUse(s, name, exceptId) {
+  const key = (value) => value.trim().slice(0, 32).trimEnd().normalize('NFC').toLocaleLowerCase('it');
+  const wanted = key(name);
+  return s.players.some((p) => p.id !== exceptId && key(p.name) === wanted);
+}
 export function newGame(name, solo) {
   return {
     solo,
@@ -69,6 +74,12 @@ export function pots(s) {
 }
 export function ready(s) {
   return s.solo || s.players.every((p) => p.online && p.ready);
+}
+function dealCards(p) {
+  if (p.cards.length === p.digital) return;
+  p.cards = p.cards.slice(0, p.digital);
+  while (p.cards.length < p.digital) p.cards.push(cartella());
+  p.marks = p.cards.map(() => []);
 }
 export function winners(s) {
   const stage = s.awards.length;
@@ -126,7 +137,8 @@ export function apply(s, id, a) {
         !integer(a.paper, 0, 999) ||
         !['auto', 'tap'].includes(a.mode) ||
         typeof a.name !== 'string' ||
-        !a.name.trim()
+        !a.name.trim() ||
+        (a.name !== p.name && nameInUse(s, a.name, id))
       )
         return false;
       Object.assign(p, {
@@ -157,7 +169,8 @@ export function apply(s, id, a) {
       s.smorfia = a.value;
       break;
     case 'ready':
-      if (!lobby || typeof a.value !== 'boolean') return false;
+      if (!lobby || typeof a.value !== 'boolean' || (a.name !== undefined && a.name !== p.name)) return false;
+      if (a.value) dealCards(p);
       p.ready = a.value;
       break;
     case 'paperPlayer': {
@@ -167,6 +180,7 @@ export function apply(s, id, a) {
         s.players.length >= 32 ||
         typeof a.name !== 'string' ||
         !a.name.trim() ||
+        nameInUse(s, a.name) ||
         !integer(a.count, 1, 999)
       )
         return false;
@@ -187,10 +201,7 @@ export function apply(s, id, a) {
       break;
     case 'start':
       if (!lobby || !caller || !ready(s)) return false;
-      for (const p of s.players) {
-        p.cards = Array.from({ length: p.digital }, cartella);
-        p.marks = p.cards.map(() => []);
-      }
+      s.players.forEach(dealCards);
       s.phase = 'playing';
       break;
     case 'bag':

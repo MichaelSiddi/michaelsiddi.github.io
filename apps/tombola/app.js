@@ -1,5 +1,5 @@
 import { calendarDay, dailyBalances, readLedger, storeRecord } from './ledger.js';
-import { roundResults, apply, newGame, view, prizes, pots, ready, sold, defaultStun } from './game.js';
+import { roundResults, apply, nameInUse, newGame, view, prizes, pots, ready, sold, defaultStun } from './game.js';
 import { isRoom, connectRoom } from './room.js';
 import { numberCall } from './smorfia.js';
 
@@ -25,6 +25,7 @@ let network = read('network', { stun: defaultStun, turn: '', user: '', password:
 let room = new URLSearchParams(location.hash.slice(1)).get('room');
 if (!isRoom(room)) room = null;
 const t = (it, en) => (lang === 'it' ? it : en);
+const nameTaken = () => t('Nome già in uso, scegline un altro', 'Name already in use, choose another');
 const h = (value) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -105,7 +106,7 @@ const mine = () => state.players.find((p) => p.id === me);
 const owner = () => !room || host;
 const controller = () => mine() && state.caller === me;
 const offlineGuest = () => room && !host && status !== 'online' && status !== 'signalLost';
-function tell(it, en) {
+function tell(it, en = it) {
   const toast = document.querySelector('#toast');
   (dialog.open ? dialog : document.body).append(toast);
   toast.textContent = t(it, en);
@@ -126,12 +127,17 @@ function receive(next, id) {
   const changed = last && marker !== notifiedRound;
   if (next.lastResult) archive(next.lastResult);
   const previous = state;
+  if (next.round !== previous.round) page = 0;
   const started = state.phase === 'lobby' && next.phase === 'playing';
   state = next;
   me = id;
   notifiedRound = marker;
   if (started && mine()?.digital && !controller()) tab = 'cards';
   if (!state.players.some((p) => p.id === me)) return;
+  if (room && name !== mine().name) {
+    name = mine().name;
+    write('name', name, localStorage);
+  }
   if (state.phase === 'lobby' && tab === 'cards') tab = 'room';
   render();
   if (state.phase === 'finished' && (previous.phase !== 'finished' || previous.round !== state.round))
@@ -143,16 +149,18 @@ function receive(next, id) {
     (previous.phase === 'playing' || modal === 'results')
   )
     showResults(previous);
-  else if (changed) showDraw(last);
+  else if (changed && controller()) showDraw(last);
   else if (modal === 'prizes') showPrizes();
-  else if (modal === 'draw' && !last) shut();
+  else if (modal === 'draw' && (!last || (previous.caller === id && !controller()))) shut();
   else if (modal === 'draw' && previous.smorfia !== next.smorfia) showDraw(drawNumber);
   notifyPrize();
 }
 function notifyPrize() {
-  const entries = controller()
-    ? state.pending
-    : state.pending.filter((w) => w.id === me && w.card && mine().mode === 'auto');
+  if (!controller() && notifiedPrize) {
+    document.querySelector('#toast').classList.remove('visible');
+    notifiedPrize = '';
+  }
+  const entries = controller() ? state.pending : [];
   const people = new Map(entries.map((w) => [w.id, w.name]));
   const key = people.size
     ? JSON.stringify([room, state.round, state.awards.length, me, state.caller, ...people.keys()])
@@ -209,11 +217,13 @@ function launchRoom() {
       update: receive,
       save: saveHost,
       archive,
+      onNameConflict: () => showNameConflict(document.querySelector('#setup')),
       roomHistory: () => ledgerRecords().filter((record) => record.table === room),
       status: (next) => {
         if (status !== next) {
           status = next;
           render();
+          if (next === 'nameTaken') askName(false);
         }
       },
     });
@@ -255,6 +265,12 @@ function connectionText() {
   return (
     {
       connecting: t('Connessione in corso…', 'Connecting…'),
+      connectingHost: t('Collegamento al banco…', 'Connecting to the caller’s device…'),
+      signalRetry: t('Connessione al servizio di segnalazione non riuscita. Riprovo…', 'Could not reach the signaling service. Retrying…'),
+      hostRetry: t('Stanza non raggiungibile. Verifica che il creatore la tenga aperta. Riprovo…', 'Room unavailable. Check that the creator has it open. Retrying…'),
+      linkRetry: t('Collegamento diretto al banco non riuscito. Riprovo…', 'Could not establish a direct connection to the room. Retrying…'),
+      joinRetry: t('Il banco non ha confermato l’ingresso. Riprovo…', 'The room did not confirm your seat. Retrying…'),
+      reconnecting: t('Riconnessione alla stanza…', 'Reconnecting to the room…'),
       online: t('Stanza online', 'Room online'),
       signalLost: t('Segnalazione interrotta. Riconnessione…', 'Signaling interrupted. Reconnecting…'),
       started: t(
@@ -262,6 +278,7 @@ function connectionText() {
         'The game has started. Try again next round.',
       ),
       full: t('La stanza è piena.', 'This room is full.'),
+      nameTaken: nameTaken(),
       busy: t('Questa stanza è già aperta in un’altra scheda.', 'This room is already open in another tab.'),
       unreachable: t(
         'Connessione non riuscita. Verifica la rete e che il creatore abbia la stanza aperta.',
@@ -277,7 +294,7 @@ function header() {
     '<header><div class="bar"><a class="brand" href="#" data-act="tab-board"><span class="brandmark" aria-hidden="true">✣</span>Tombola<span class="brand-dot">.</span></a><nav>' +
     nav('board', 'grid', t('Tabellone', 'Board')) +
     nav('room', 'group', t('Stanza', 'Room')) +
-    (mine()?.cards.length ? nav('cards', 'cards', t('Cartelle', 'Cards')) : '') +
+    (state.phase !== 'lobby' && mine()?.cards.length ? nav('cards', 'cards', t('Cartelle', 'Cards')) : '') +
     '</nav><div class="tools">' +
     btn('language', icon('globe') + ' ' + lang.toUpperCase(), 'lang') +
     '<button class="tool" data-act="settings" aria-label="' +
@@ -298,8 +315,21 @@ function pageTitle(it, en, sub, action) {
     sub +
     '</p></div>' +
     action +
-    '</div>'
+    '</div>' + playerStatus()
   );
+}
+function playerStatus() {
+  if (state.phase === 'lobby' || !mine()) return '';
+  const n = state.draws.at(-1);
+  const winnings = roundResults(state).find((p) => p.id === me)?.total || 0;
+  const draw = !controller() && n;
+  if (!draw && !winnings) return '';
+  const calls = draw ? numberCall(n, state.smorfia, lang) : [];
+  return '<div class="player-status" role="status">' +
+    (draw ? '<span>' + t('Ultimo estratto', 'Last draw') + ' <b>' + n + '</b>' +
+      (calls.length ? ' · ' + calls.map(h).join(' · ') : '') + '</span>' : '') +
+    (winnings ? '<strong>' + t('Stai vincendo ', 'Your winnings so far: ') + money(winnings) + '</strong>' : '') +
+    '</div>';
 }
 function prizeText() {
   if (state.awards.length === 5) return t('Tombola assegnata', 'Tombola awarded');
@@ -435,40 +465,32 @@ function board() {
     '</div>'
   );
 }
-function setupForm() {
+function setupForm(simple = false) {
   const p = setupDraft || mine();
   if (!p) return '';
-  return (
-    '<form id="setup"><label>' +
-    t('Il tuo nome', 'Your name') +
-    '<input name="name" maxlength="32" required value="' +
-    h(p.name) +
-    '"></label><div class="pairs"><label>' +
-    t('Cartelle digitali', 'Digital cards') +
-    '<input type="number" inputmode="numeric" name="digital" min="0" max="60" required value="' +
-    p.digital +
-    '"></label><label>' +
-    t('Cartelle di carta', 'Paper cards') +
-    '<input type="number" inputmode="numeric" name="paper" min="0" max="999" required value="' +
-    p.paper +
-    '"></label></div><label>' +
-    t('Segna i numeri', 'Mark numbers') +
-    '<select name="mode"><option value="auto"' +
-    selected(p.mode, 'auto') +
-    '>' +
-    t('Automaticamente', 'Automatically') +
-    '</option><option value="tap"' +
-    selected(p.mode, 'tap') +
-    '>' +
-    t('Manualmente (con un tocco)', 'Manually (tap each number)') +
-    '</option></select></label><div class="form-footer"><span>' +
-    money(state.price) +
-    ' / ' +
-    t('cartella', 'card') +
-    '</span><button class="outline">' +
-    t('Salva', 'Save') +
-    '</button></div></form>'
-  );
+  const nameField =
+    '<label>' + t('Il tuo nome', 'Your name') + '<input name="name" maxlength="32" required value="' + h(p.name) + '"></label>';
+  const price = money(state.price) + ' / ' + t('cartella', 'card');
+  const digital =
+    '<label>' + t('Cartelle digitali', 'Digital cards') + ' · ' + price +
+    '<input type="number" inputmode="numeric" name="digital" min="0" max="60" required value="' + h(p.digital) + '"></label>';
+  const paper =
+    '<label>' + t('Cartelle di carta', 'Paper cards') +
+    '<input type="number" inputmode="numeric" name="paper" min="0" max="999" required value="' + h(p.paper) + '"></label>';
+  const mode =
+    '<label>' + t('Segna i numeri', 'Mark numbers') +
+    '<select name="mode"><option value="auto"' + selected(p.mode, 'auto') + '>' + t('Automaticamente', 'Automatically') +
+    '</option><option value="tap"' + selected(p.mode, 'tap') + '>' + t('Manualmente (con un tocco)', 'Manually (tap each number)') +
+    '</option></select></label>';
+  if (simple) {
+    return '<form id="setup" class="guest-setup">' + digital +
+      '<details><summary>' + t('Marcatura e altre opzioni', 'Marking and other options') + '</summary>' +
+      mode + paper + nameField + '</details>' +
+      '<button class="primary wide" data-act="ready"' + disabled(offlineGuest()) + '>' +
+      t('Sono pronto', 'I’m ready') + '</button></form>';
+  }
+  return '<form id="setup">' + nameField + '<div class="pairs">' + digital + paper + '</div>' + mode +
+    '<div class="form-footer"><button class="outline">' + t('Salva', 'Save') + '</button></div></form>';
 }
 function paperTable() {
   if (!owner() || state.phase !== 'lobby') return '';
@@ -535,11 +557,11 @@ function roomPage() {
         : btn('tab-board', t('Vai al tabellone', 'Open board'), 'outline')) +
       '</section></div>'
     );
-  const err = ['unreachable', 'started', 'full', 'busy'].includes(status);
+  const err = status.endsWith('Retry') || ['reconnecting', 'unreachable', 'started', 'full', 'busy'].includes(status);
   const info =
     '<div class="connection" role="status">' +
     h(connectionText()) +
-    (err ? btn('retry', t('Riprova', 'Retry'), 'outline') : '') +
+    (err ? btn('retry', t('Riprova ora', 'Retry now'), 'outline') : '') +
     '</div>';
   const intro = pageTitle(
     'La stanza',
@@ -559,18 +581,13 @@ function roomPage() {
     return (
       intro +
       info +
-      (!status ? btn('join', t('Entra nella stanza', 'Join the room'), 'primary') : '') +
+      (!status || status === 'nameTaken' ? btn('join', t('Entra nella stanza', 'Join the room'), 'primary') : '') +
       btn('local', t('Torna al tavolo locale', 'Back to local table'), 'outline')
     );
   const lobby = state.phase === 'lobby';
   const present = state.players.filter((p) => p.online || p.atTable).length;
-  return (
-    intro +
-    info +
-    '<div class="duo"><section class="panel"><h2>' +
-    icon('group') +
-    t('Giocatori', 'Players') + ' (' + present + '/' + state.players.length + ' ' + t('presenti', 'present') + ')' +
-    '</h2><ul class="players">' +
+  const count = t('Giocatori', 'Players') + ' (' + present + '/' + state.players.length + ' ' + t('presenti', 'present') + ')';
+  const roster = '<ul class="players">' +
     state.players
       .map(
         (p) =>
@@ -604,7 +621,18 @@ function roomPage() {
           '</li>',
       )
       .join('') +
-    '</ul>' +
+    '</ul>';
+  if (lobby && !owner() && !controller()) {
+    return pageTitle(h(mine().name), h(mine().name), mine().ready
+      ? t('Le tue cartelle', 'Your cards')
+      : t('Scegli le tue cartelle.', 'Choose your cards.'), '') +
+      (status !== 'online' ? info : '') +
+      (mine().ready ? waitingCards() : '<section class="panel">' + setupForm(true) + '</section>') +
+      '<details class="paper-table"><summary>' + count + '</summary>' + roster + '</details>' +
+      btn('local', t('Esci dalla stanza', 'Leave room'), 'plain');
+  }
+  return (
+    intro + info + '<div class="duo"><section class="panel"><h2>' + icon('group') + count + '</h2>' + roster +
     paperTable() +
     (lobby && controller()
       ? btn('start', t('Inizia partita', 'Start game'), 'primary wide', !ready(state) || status !== 'online')
@@ -614,11 +642,11 @@ function roomPage() {
     icon('cards') +
     t('Le tue cartelle', 'Your cards') +
     '</h2>' +
-    (lobby
+    (lobby && mine().ready ? waitingCards() : lobby
       ? setupForm() +
         btn(
           'ready',
-          icon('check') + (mine().ready ? t('Annulla pronto', 'Cancel ready') : t('Sono pronto', 'I’m ready')),
+          icon('check') + t('Sono pronto', 'I’m ready'),
           'primary wide',
           offlineGuest(),
         )
@@ -639,71 +667,84 @@ function roomPage() {
     '</div>'
   );
 }
+function waitingCards() {
+  return '<p class="player-status" role="status">' +
+    t('In attesa che inizi la partita…', 'Waiting for the game to start...') + '</p>' +
+    cardList(mine()) + btn('unready', t('Annulla pronto', 'Cancel ready'), 'outline', offlineGuest());
+}
 function cards() {
-  const p = mine();
-  if (!p?.cards.length) return roomPage();
-  const pages = Math.ceil(p.cards.length / 3);
-  page = Math.min(page, pages - 1);
+  if (!mine()?.cards.length) return roomPage();
+  return pageTitle('Le mie cartelle', 'My cards', prizeText() + ' · ' + money(pots(state)[Math.min(4, state.awards.length)]), '') +
+    cardList(mine()) + prizeBar();
+}
+function ticket(card, idx, p) {
   return (
-    pageTitle(
-      'Le mie cartelle',
-      'My cards',
-      prizeText() + ' · ' + money(pots(state)[Math.min(4, state.awards.length)]),
-      '',
-    ) +
-    '<div class="card-list">' +
-    p.cards
-      .slice(page * 3, page * 3 + 3)
-      .map((card, i) => {
-        const idx = page * 3 + i;
+    '<section class="ticket"><h2>' +
+    t('Cartella', 'Card') +
+    ' ' +
+    fmt(idx + 1) +
+    '</h2><div class="ticket-grid">' +
+    card
+      .flat()
+      .map((n) => {
+        if (!n) return '<span class="blank"></span>';
+        const drawn = state.draws.includes(n),
+          marked = p.mode === 'auto' ? drawn : p.marks[idx].includes(n);
         return (
-          '<section class="ticket"><h2>' +
-          t('Cartella', 'Card') +
-          ' ' +
-          fmt(idx + 1) +
-          '</h2><div class="ticket-grid">' +
-          card
-            .flat()
-            .map((n) => {
-              if (!n) return '<span class="blank"></span>';
-              const drawn = state.draws.includes(n),
-                marked = p.mode === 'auto' ? drawn : p.marks[idx].includes(n);
-              return (
-                '<button data-act="mark-' +
-                idx +
-                '-' +
-                n +
-                '" class="' +
-                (marked ? 'marked' : '') +
-                '" aria-pressed="' +
-                marked +
-                '"' +
-                disabled(p.mode === 'auto' || !drawn || state.phase !== 'playing' || offlineGuest()) +
-                '>' +
-                n +
-                '</button>'
-              );
-            })
-            .join('') +
-          '</div></section>'
+          '<button data-act="mark-' +
+          idx +
+          '-' +
+          n +
+          '" class="' +
+          (marked ? 'marked' : '') +
+          '" aria-pressed="' +
+          marked +
+          '"' +
+          disabled(p.mode === 'auto' || !drawn || state.phase !== 'playing' || offlineGuest()) +
+          '>' +
+          n +
+          '</button>'
         );
       })
       .join('') +
-    '</div>' +
-    (pages > 1
-      ? '<div class="pager">' +
-        btn('prev', t('Precedenti', 'Previous'), 'outline', page === 0) +
-        (page + 1) +
-        ' / ' +
-        pages +
-        btn('nextpage', t('Successive', 'Next'), 'outline', page + 1 === pages) +
-        '</div>'
-      : '') +
-    prizeBar()
+    '</div></section>'
   );
 }
+function cardList(p) {
+  const count = p.cards.length;
+  if (!count) return '';
+  const groups = [];
+  for (let i = 0; i < count; i += 3) {
+    groups.push('<div class="card-list">' +
+      p.cards.slice(i, i + 3).map((card, j) => ticket(card, i + j, p)).join('') + '</div>');
+  }
+  page = Math.min(page, groups.length - 1);
+  const indicator = '<output aria-label="' + t('Prima cartella visibile', 'First visible card') + '">' +
+    (page * 3 + 1) + '/' + count + '</output>';
+  return '<div class="pager">' +
+    (groups.length > 1 ? btn('prev', t('Precedenti', 'Previous'), 'outline', page === 0) : '') +
+    indicator +
+    (groups.length > 1 ? btn('nextpage', t('Successive', 'Next'), 'outline', page === groups.length - 1) : '') +
+    '</div><div class="card-strip" tabindex="0" role="region" aria-label="' + t('Cartelle', 'Cards') + '">' +
+    groups.join('') + '</div>';
+}
+function syncCardPage(strip) {
+  const count = mine().cards.length;
+  page = Math.max(0, Math.min(strip.children.length - 1, Math.round(strip.scrollLeft / strip.clientWidth)));
+  const pager = strip.previousElementSibling;
+  pager.querySelector('output').value = (page * 3 + 1) + '/' + count;
+  if (strip.children.length > 1) {
+    pager.querySelector('[data-act=prev]').disabled = page === 0;
+    pager.querySelector('[data-act=nextpage]').disabled = page === strip.children.length - 1;
+  }
+}
 function render() {
+  if (state.phase === 'lobby' && readyPointer !== null) {
+    pendingLobbyRender = true;
+    return;
+  }
   const active = document.activeElement;
+  const optionsOpen = document.querySelector('.guest-setup details')?.open;
   const field = active?.form?.id === 'setup' ? active.name : '';
   const cursor = field && active.type === 'text' ? active.selectionStart : null;
   if (state.phase !== 'lobby') setupDraft = null;
@@ -713,7 +754,7 @@ function render() {
     room && tab !== 'room' && status && status !== 'online'
       ? '<div class="connection" role="status">' +
         h(connectionText()) +
-        btn('tab-room', t('Apri stanza', 'Open room'), 'mini') +
+        (status.endsWith('Retry') || status === 'reconnecting' || status === 'unreachable' ? btn('retry', t('Riprova ora', 'Retry now'), 'mini') : btn('tab-room', t('Apri stanza', 'Open room'), 'mini')) +
         '</div>'
       : '';
   app.innerHTML =
@@ -733,6 +774,13 @@ function render() {
     btn('ledger', icon('history') + t('Conti del giorno', 'Daily ledger'), 'plain') +
     btn('help', icon('info') + t('Come si gioca', 'How to play'), 'plain') +
     '</footer>';
+  const strip = app.querySelector('.card-strip');
+  if (strip) {
+    strip.scrollLeft = page * strip.clientWidth;
+    strip.addEventListener('scroll', () => { if (strip.isConnected) syncCardPage(strip); }, { passive: true });
+  }
+  const options = document.querySelector('.guest-setup details');
+  if (options && optionsOpen) options.open = true;
   const again = field && document.querySelector('#setup')?.elements.namedItem(field);
   if (again) {
     again.focus({ preventScroll: true });
@@ -745,7 +793,7 @@ function openModal(id, title, body) {
   settlementWorker?.terminate();
   settlementWorker = null;
   modal = id;
-  dialog.className = id === 'draw' ? 'draw-dialog' : '';
+  dialog.className = id === 'draw' ? (controller() ? 'draw-dialog' : 'guest-draw') : '';
   dialog.innerHTML =
     '<div class="modal-head"><h2 id="modal-title">' +
     title +
@@ -779,6 +827,7 @@ function showDraw(n) {
 }
 function showResults(round) {
   const rows = roundResults(round);
+  const personal = rows.find((p) => p.id === me)?.total || 0;
   const items = rows
     .map((row) => {
       const wins = row.winnings.flatMap((cents, i) => prizes[i] + ' · ' + money(cents));
@@ -796,7 +845,9 @@ function showResults(round) {
   openModal(
     'results',
     (round.phase === 'playing' ? t('Turno interrotto · ', 'Round stopped · ') : t('Risultati del turno ', 'Round results · ')) + round.round,
-    '<p>' +
+    (personal && round.phase === 'finished'
+      ? '<p><strong>' + t('Hai vinto ', 'You won ') + money(personal) + '</strong></p>'
+      : '') + '<p>' +
       t('Totale vinto al tavolo', 'Total winnings at the table') +
       ' · <b>' +
       money(rows.reduce((sum, row) => sum + row.total, 0)) +
@@ -1070,7 +1121,8 @@ function askName(creating) {
   openModal(
     creating ? 'create' : 'join',
     creating ? t('Crea una stanza', 'Create a room') : t('Entra nella stanza', 'Join the room'),
-    '<form id="identity"><label>' +
+    '<form id="identity">' +
+      (!creating && status === 'nameTaken' ? '<p role="alert">' + nameTaken() + '</p>' : '') + '<label>' +
       t('Come ti chiami?', 'What’s your name?') +
       '<input name="name" maxlength="32" autocomplete="given-name" required value="' +
       h(name) +
@@ -1078,6 +1130,7 @@ function askName(creating) {
       (creating ? t('Crea stanza', 'Create room') : t('Entra', 'Join room')) +
       '</button></form>',
   );
+  if (!creating && status === 'nameTaken') dialog.querySelector('[name=name]').select();
 }
 function invite() {
   const url = location.href;
@@ -1145,6 +1198,28 @@ function help() {
       '</p>',
   );
 }
+// A roster update must not replace the ready button between pointerdown and click.
+let readyPointer = null, pendingLobbyRender = false, releaseTimer;
+function finishReadyTap() {
+  clearTimeout(releaseTimer);
+  readyPointer = null;
+  if (pendingLobbyRender) {
+    pendingLobbyRender = false;
+    render();
+  }
+}
+document.addEventListener('pointerdown', (event) => {
+  if (event.isPrimary && event.target.closest('[data-act="ready"], [data-act="unready"]')) {
+    clearTimeout(releaseTimer);
+    readyPointer = event.pointerId;
+  }
+});
+window.addEventListener('pointerup', (event) => {
+  if (event.pointerId === readyPointer) releaseTimer = setTimeout(finishReadyTap, 400);
+});
+window.addEventListener('pointercancel', finishReadyTap);
+window.addEventListener('blur', finishReadyTap);
+window.addEventListener('click', finishReadyTap);
 document.addEventListener('change', (event) => {
   if (event.target.id === 'ledger-day' && event.target.value) {
     ledgerDay = event.target.value;
@@ -1222,15 +1297,12 @@ document.addEventListener('click', async (event) => {
       if (host && state.phase === 'playing') send({ type: 'next' });
       local();
       break;
-    case 'ready': {
-      const form = document.querySelector('#setup');
-      if (form && !form.reportValidity()) break;
-      const changed = form && setupChanged(form);
-      const value = changed || !mine().ready;
-      if (changed && !saveSetup(form)) break;
-      send({ type: 'ready', value });
+    case 'ready':
+      setReady(document.querySelector('#setup'));
       break;
-    }
+    case 'unready':
+      send({ type: 'ready', value: false });
+      break;
     case 'start':
       send({ type: 'start' });
       tab = 'board';
@@ -1268,16 +1340,16 @@ document.addEventListener('click', async (event) => {
       break;
     case 'retry':
       if (!host && !name) askName(false);
+      else if (channel?.retry) channel.retry();
       else launchRoom();
       break;
     case 'prev':
-      page--;
-      render();
+    case 'nextpage': {
+      const strip = app.querySelector('.card-strip');
+      strip.scrollLeft = (page + (act === 'prev' ? -1 : 1)) * strip.clientWidth;
+      syncCardPage(strip);
       break;
-    case 'nextpage':
-      page++;
-      render();
-      break;
+    }
   }
 });
 function setupValues(form) {
@@ -1295,12 +1367,32 @@ function setupChanged(form) {
     p = mine();
   return ['name', 'digital', 'paper', 'mode'].some((k) => a[k] !== p[k]);
 }
+function setReady(form) {
+  if (!form || offlineGuest() || !form.reportValidity()) return;
+  if (setupChanged(form) && !saveSetup(form)) return;
+  send({ type: 'ready', value: true, name: form.elements.namedItem('name').value.trim() });
+}
+function showNameConflict(form) {
+  const field = form?.elements.namedItem('name');
+  if (field) {
+    const options = field.closest('details');
+    if (options) options.open = true;
+    field.select();
+  }
+  tell(nameTaken());
+}
 function saveSetup(form) {
   const a = setupValues(form);
   if (!a.name) return false;
+  if (a.name !== mine().name && nameInUse(state, a.name, me)) {
+    showNameConflict(form);
+    return false;
+  }
   setupDraft = null;
-  name = a.name;
-  write('name', name, localStorage);
+  if (!room) {
+    name = a.name;
+    write('name', name, localStorage);
+  }
   send(a);
   return true;
 }
@@ -1325,7 +1417,8 @@ document.addEventListener('submit', (event) => {
       break;
     }
     case 'setup':
-      if (saveSetup(f)) tell('Scelta salvata', 'Selection saved');
+      if (f.classList.contains('guest-setup')) setReady(f);
+      else if (saveSetup(f)) tell('Scelta salvata', 'Selection saved');
       break;
     case 'settings': {
       const stun = d.get('stun').trim(),
@@ -1356,6 +1449,10 @@ document.addEventListener('submit', (event) => {
     case 'paper-player': {
       const guestName = d.get('name').trim();
       if (!guestName) return;
+      if (nameInUse(state, guestName)) {
+        showNameConflict(f);
+        return;
+      }
       if (state.players.length >= 32) {
         tell('Il tavolo è pieno.', 'The table is full.');
         return;
