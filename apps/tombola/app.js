@@ -356,7 +356,7 @@ function board() {
   const bag =
     '<aside><section class="bag"><div class="bag-art" role="img" aria-label="' +
     t('Numeri di legno e sacchetto della tombola', 'Wooden tombola counters and drawstring bag') +
-    '"></div><div class="bag-body"><div class="section-title"><h2>' +
+    '"></div><div class="bag-body"><div class="bag-details"><div class="section-title"><h2>' +
     t('Il sacchetto', 'The draw bag') +
     '</h2>' +
     icon('bag') +
@@ -375,6 +375,7 @@ function board() {
         t('Usa il sacchetto reale', 'Use a physical bag') +
         '</label>'
       : '') +
+    '</div>' +
     (state.physicalBag && drawAction === 'draw'
       ? '<p>' +
         (controller()
@@ -382,7 +383,7 @@ function board() {
           : t('Il banco estrae dal sacchetto reale.', 'The caller is drawing from a physical bag.')) +
         '</p>'
       : btn(drawAction, icon(pending ? 'trophy' : 'bag') + label, 'primary wide', block && drawAction !== 'prizes')) +
-    roundControl('plain wide') +
+    roundControl('outline wide') +
     '</div></section>' +
     '<section class="recent"><div class="section-title"><h2>' +
     t('Ultime estrazioni', 'Recent draws') +
