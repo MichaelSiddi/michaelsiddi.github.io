@@ -99,6 +99,7 @@ let tab = 'board',
   modal = '',
   drawNumber = 0,
   notifiedRound = '',
+  notifiedPrize = '',
   noticeTimer;
 const mine = () => state.players.find((p) => p.id === me);
 const owner = () => !room || host;
@@ -146,6 +147,26 @@ function receive(next, id) {
   else if (modal === 'prizes') showPrizes();
   else if (modal === 'draw' && !last) shut();
   else if (modal === 'draw' && previous.smorfia !== next.smorfia) showDraw(drawNumber);
+  notifyPrize();
+}
+function notifyPrize() {
+  const entries = controller()
+    ? state.pending
+    : state.pending.filter((w) => w.id === me && w.card && mine().mode === 'auto');
+  const people = new Map(entries.map((w) => [w.id, w.name]));
+  const key = people.size
+    ? JSON.stringify([room, state.round, state.awards.length, me, state.caller, ...people.keys()])
+    : '';
+  if (key === notifiedPrize) return;
+  notifiedPrize = key;
+  if (!key || state.phase !== 'playing') return;
+  const names = [...people.values()];
+  const subject = names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' & ' + names.at(-1);
+  const prize = prizes[state.awards.length];
+  tell(
+    subject + (names.length === 1 ? ' ha fatto ' : ' hanno fatto ') + prize.toLowerCase() + '.',
+    subject + ' got ' + prize + '.',
+  );
 }
 function saveHost() {
   write('host.' + room, { game, keys });
@@ -299,6 +320,12 @@ function prizeBar() {
     '</button>'
   );
 }
+function roundControl(cls) {
+  if (state.phase === 'playing' && (owner() || controller()))
+    return btn('stop', t('Interrompi partita', 'Stop match'), cls, offlineGuest());
+  if (state.phase === 'finished' && owner()) return btn('next', t('Nuovo turno', 'New round'), cls);
+  return '';
+}
 function board() {
   const last = state.draws.at(-1);
   const action = room
@@ -355,6 +382,7 @@ function board() {
           : t('Il banco estrae dal sacchetto reale.', 'The caller is drawing from a physical bag.')) +
         '</p>'
       : btn(drawAction, icon(pending ? 'trophy' : 'bag') + label, 'primary wide', block && drawAction !== 'prizes')) +
+    roundControl('plain wide') +
     '</div></section>' +
     '<section class="recent"><div class="section-title"><h2>' +
     t('Ultime estrazioni', 'Recent draws') +
@@ -431,7 +459,7 @@ function setupForm() {
     '</option><option value="tap"' +
     selected(p.mode, 'tap') +
     '>' +
-    t('Con un tocco', 'By tapping') +
+    t('Manualmente (con un tocco)', 'Manually (tap each number)') +
     '</option></select></label><div class="form-footer"><span>' +
     money(state.price) +
     ' / ' +
@@ -534,12 +562,13 @@ function roomPage() {
       btn('local', t('Torna al tavolo locale', 'Back to local table'), 'outline')
     );
   const lobby = state.phase === 'lobby';
+  const present = state.players.filter((p) => p.online || p.atTable).length;
   return (
     intro +
     info +
     '<div class="duo"><section class="panel"><h2>' +
     icon('group') +
-    t('Giocatori', 'Players') +
+    t('Giocatori', 'Players') + ' (' + present + '/' + state.players.length + ' ' + t('presenti', 'present') + ')' +
     '</h2><ul class="players">' +
     state.players
       .map(
@@ -605,7 +634,7 @@ function roomPage() {
     '</section></div>' +
     '<div class="bottom-actions">' +
     btn('local', t('Esci dalla stanza', 'Leave room'), 'plain') +
-    (owner() && !lobby ? btn('next', t('Nuovo turno', 'New round'), 'outline') : '') +
+    roundControl('outline') +
     '</div>'
   );
 }
@@ -726,6 +755,7 @@ function openModal(id, title, body) {
     '</button></div>' +
     body;
   if (!dialog.open) dialog.showModal();
+  if (toast?.classList.contains('visible')) dialog.append(toast);
 }
 function shut() {
   const toast = dialog.querySelector('#toast');
@@ -764,7 +794,7 @@ function showResults(round) {
     .join('');
   openModal(
     'results',
-    t('Risultati del turno ', 'Round results · ') + round.round,
+    (round.phase === 'playing' ? t('Turno interrotto · ', 'Round stopped · ') : t('Risultati del turno ', 'Round results · ')) + round.round,
     '<p>' +
       t('Totale vinto al tavolo', 'Total winnings at the table') +
       ' · <b>' +
@@ -966,7 +996,7 @@ function showPrizes() {
       (caller && state.pending.length
         ? btn('award', t('Assegna ', 'Award ') + prizes[idx], 'primary wide', !!claims.length)
         : '') +
-      (owner() && state.phase !== 'lobby' ? btn('next', t('Nuovo turno', 'New round'), 'plain') : ''),
+      roundControl('plain'),
   );
 }
 function settings() {
@@ -1032,7 +1062,7 @@ function settings() {
       '"></label></details><button class="primary wide">' +
       t('Salva impostazioni', 'Save settings') +
       '</button></form>' +
-      (owner() && state.phase !== 'lobby' ? btn('next', t('Nuovo turno', 'New round'), 'plain') : ''),
+      roundControl('plain'),
   );
 }
 function askName(creating) {
@@ -1066,16 +1096,23 @@ function invite() {
   );
 }
 function confirmNext() {
+  const stopping = state.phase === 'playing';
   openModal(
-    'next',
-    t('Iniziare un nuovo turno?', 'Start a new round?'),
+    stopping ? 'stop' : 'next',
+    stopping ? t('Interrompere la partita?', 'Stop this match?') : t('Iniziare un nuovo turno?', 'Start a new round?'),
     '<p>' +
-      t(
+      (stopping ? t(
+        'Il turno sarà salvato come interrotto ed escluso dai conti del giorno. I giocatori torneranno al tavolo.',
+        'This round will be recorded as interrupted and excluded from daily settlement. Players will return to the lobby.',
+      ) : t(
         'Le estrazioni e i premi di questo turno saranno azzerati. I giocatori potranno scegliere nuove cartelle.',
         'This clears the current draws and prizes. Players can choose cards again.',
-      ) +
+      )) +
       '</p>' +
-      btn('confirm-next', t('Nuovo turno', 'New round'), 'primary wide'),
+      (stopping
+        ? btn('confirm-stop-' + state.round, t('Interrompi partita', 'Stop match'), 'primary wide') +
+          btn('close', t('Continua a giocare', 'Keep playing'), 'plain wide')
+        : btn('confirm-next', t('Nuovo turno', 'New round'), 'primary wide')),
   );
 }
 function help() {
@@ -1094,8 +1131,8 @@ function help() {
       ) +
       '</p><p>' +
       t(
-        'I premi da ambo a cinquina richiedono numeri sulla stessa riga. Per la tombola servono tutti i 15 numeri. Il banco conferma i premi e le vincite su carta. Le cartelle digitali sono verificate anche con la marcatura manuale.',
-        'Ambo through Cinquina count numbers in one row. Tombola needs all 15 numbers. The caller confirms prizes and paper claims. Digital cards are checked even when marked by hand.',
+        'Da ambo a cinquina i numeri devono essere sulla stessa riga. Per la tombola servono tutti i 15 numeri. Se segni a mano, solo il banco riceve l’avviso della tua vincita. Il banco verifica anche le cartelle di carta e conferma il premio, diviso tra le cartelle vincenti.',
+        'Ambo through Cinquina count numbers in one row. Tombola needs all 15 numbers. If you mark by hand, only the caller gets your win alert. The caller also checks paper claims and confirms the prize, which is split among winning cards.',
       ) +
       '</p><h3>' +
       t('Aggiungi alla schermata Home', 'Add to Home Screen') +
@@ -1134,6 +1171,10 @@ document.addEventListener('click', async (event) => {
   if (act.startsWith('mark-')) {
     const [, card, n] = act.split('-');
     return send({ type: 'mark', card: +card, n: +n });
+  }
+  if (act.startsWith('confirm-stop-')) {
+    shut();
+    return send({ type: 'stop', round: Number(act.slice('confirm-stop-'.length)) });
   }
   switch (act) {
     case 'language':
@@ -1201,6 +1242,7 @@ document.addEventListener('click', async (event) => {
     case 'prizes':
       showPrizes();
       break;
+    case 'stop':
     case 'next':
       confirmNext();
       break;

@@ -255,8 +255,11 @@ export function apply(s, id, a) {
       }
       break;
     }
+    case 'stop':
     case 'next':
-      if (!host || lobby) return false;
+      if (a.type === 'stop') {
+        if ((!host && !caller) || s.phase !== 'playing' || a.round !== s.round) return false;
+      } else if (!host || lobby) return false;
       if (s.phase === 'playing') archiveRound(s);
       Object.assign(s, { phase: 'lobby', round: s.round + 1, draws: [], awards: [], paperWins: {}, claims: {} });
       s.players.forEach((p) => Object.assign(p, { ready: !!p.atTable, cards: [], marks: [] }));
@@ -267,9 +270,11 @@ export function apply(s, id, a) {
   return true;
 }
 export function view(s, id) {
+  const pending = winners(s);
+  const automatic = new Set(s.players.filter((p) => p.mode === 'auto').map((p) => p.id));
   return {
     ...s,
-    pending: winners(s),
+    pending: id === s.caller ? pending : pending.filter((w) => !w.card || automatic.has(w.id)),
     players: s.players.map((p) => (p.id === id ? p : { ...p, cards: [], marks: [] })),
   };
 }
