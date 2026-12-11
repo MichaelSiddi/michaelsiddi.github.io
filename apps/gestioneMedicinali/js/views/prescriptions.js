@@ -38,6 +38,7 @@ export function prescriptions(ctx) {
     counts: {},
     hello: greeting(hour()),
     remaining: settings.includeRemainingDays,
+    includeIngredient: false,
     edited: false,
     text: '',
   };
@@ -46,7 +47,7 @@ export function prescriptions(ctx) {
     rows
       .filter((r) => draft.ids.includes(r.med.id))
       .map((r) => ({ ...r, count: draft.counts[r.med.id] ? Number(draft.counts[r.med.id]) : null }));
-  const generate = () => message(settings, draft.hello, selected(), draft.remaining);
+  const generate = () => message(settings, draft.hello, selected(), draft.remaining, draft.includeIngredient);
   if (!draft.edited) draft.text = generate();
   const area = el('textarea', { name: 'message', rows: 8, value: draft.text });
   area.oninput = () => {
@@ -135,18 +136,19 @@ export function prescriptions(ctx) {
   });
   const hello = input('saluto', draft.hello, { required: true }),
     remain = tick('Includi i giorni di autonomia', 'remaining', draft.remaining);
+  const ingredient = tick('Includi il principio attivo', 'includeIngredient', draft.includeIngredient);
   hello.onchange = () =>
     edit(
       () => (draft.hello = hello.value),
       () => (hello.value = draft.hello),
     );
-  remain.onchange = (e) => {
-    const box = e.target;
-    return edit(
-      () => (draft.remaining = box.checked),
-      () => (box.checked = draft.remaining),
-    );
-  };
+  for (const option of [remain, ingredient]) {
+    option.onchange = ({ target }) =>
+      edit(
+        () => (draft[target.name] = target.checked),
+        () => (target.checked = draft[target.name]),
+      );
+  }
   const composer = form(
     async () => {
       const selection = selected();
@@ -184,8 +186,8 @@ export function prescriptions(ctx) {
     ),
     ...lines,
     ...(ctx.easy
-      ? [details('Personalizza il messaggio', field('Saluto', hello), remain)]
-      : [field('Saluto', hello), remain]),
+      ? [details('Personalizza il messaggio', field('Saluto', hello), remain, ingredient)]
+      : [field('Saluto', hello), remain, ingredient]),
     field('Messaggio al medico', area),
     ctx.easy
       ? actions(

@@ -23,6 +23,7 @@ import {
   panel,
 } from './ui.js';
 import { createMedication, profile, setSchedule, addBoxes, stockAction } from '../data/repositories.js';
+import { catalogIngredient, suggestNames } from '../data/medication-catalog.js';
 import { frequencies, posology, weekNames } from '../domain/schedule-engine.js';
 import { openItem } from '../domain/prescription-engine.js';
 import { amount, fmt, decimal } from '../utils/quantities.js';
@@ -180,6 +181,7 @@ export function medicationForm(ctx, mode) {
   const f = form(async (_, d) => {
     const data = {
       name: d.get('name'),
+      activeIngredient: d.get('activeIngredient'),
       strength: d.get('strength'),
       unit: unit.value === 'Personalizzata' ? d.get('customUnit') : unit.value,
       defaultPackageSize: d.get('defaultPackageSize'),
@@ -229,22 +231,38 @@ export function medicationForm(ctx, mode) {
       },
     );
   }, 'Verifica riepilogo');
-  if (!reactivate)
+  if (!reactivate) {
+    const name = input('name', med?.name, {
+      required: true, list: 'aifa-names', autocomplete: 'off', placeholder: 'Cerca nel catalogo AIFA',
+    });
+    const names = el('datalist', { id: 'aifa-names' });
+    const ingredient = input('activeIngredient', med?.activeIngredient);
+    let automatic = !ingredient.value || ingredient.value === catalogIngredient(name.value);
+    ingredient.oninput = () => {
+      automatic = !ingredient.value.trim();
+    };
+    name.oninput = () => {
+      names.replaceChildren(...suggestNames(name.value).map((value) => el('option', { value })));
+      if (automatic) ingredient.value = catalogIngredient(name.value);
+    };
     f.append(
       formSection(
         'Anagrafica',
         grid(
-          field('Nome del farmaco', input('name', med?.name, required)),
+          field('Nome del farmaco', name),
+          field('Principio attivo (facoltativo)', ingredient),
           field('Dosaggio', input('strength', med?.strength, { required: true, placeholder: 'Es. 500 mg' })),
           field('Unità di consumo', unit),
           custom,
           field('Unità per scatola', qty('defaultPackageSize', med ? fmt(med.defaultPackageSize) : '28')),
         ),
+        names,
         ctx.easy
           ? null
           : field('Note (facoltative)', el('textarea', { name: 'notes', value: med?.notes || '' })),
       ),
     );
+  }
   if (mode === 'modifica' && med.status === 'active') f.append(change);
   f.append(sched);
   if (initial) {

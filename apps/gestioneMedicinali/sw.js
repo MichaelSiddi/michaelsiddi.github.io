@@ -1,5 +1,5 @@
 const prefix = 'GestioneMedicinali.' + self.registration.scope + '.';
-const cacheName = prefix + '1.1.1';
+const cacheName = prefix + '1.2.0';
 const shell = [
   './',
   './index.html',
@@ -17,6 +17,8 @@ const shell = [
   './assets/vendor/dejavu-sans.js',
   './assets/vendor/jspdf-4.2.1.umd.min.js',
   './js/app.js',
+  './js/data/aifa-catalog.js',
+  './js/data/medication-catalog.js',
   './js/data/database.js',
   './js/data/migrations.js',
   './js/data/repositories.js',

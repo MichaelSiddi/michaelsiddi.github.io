@@ -130,6 +130,7 @@ const ctx = {
         ]);
         content.append(
           el('strong', {}, med.name + ' ' + med.strength),
+          med.activeIngredient ? hint('Principio attivo: ' + med.activeIngredient) : null,
           ...therapy.map((s) =>
             hint(
               posology(s, med.unit) +

@@ -127,6 +127,7 @@ export function dashboard(ctx) {
           { class: 'card easy-med' },
           r.rank === 1 ? badge('In esaurimento', 'warn') : stockBadge(r),
           el('h2', {}, strength(r.med)),
+          r.med.activeIngredient ? hint('Principio attivo: ' + r.med.activeIngredient) : null,
           el('p', {}, posology(r.s, r.med.unit)),
           el('p', {}, 'Scorta stimata: ', el('strong', {}, amount(r.total, r.med.unit))),
           r.first ? el('p', {}, 'Prima dose non coperta: ' + displayDate(r.first)) : null,

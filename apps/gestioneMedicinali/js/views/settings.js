@@ -298,7 +298,7 @@ export function settings(ctx) {
     ),
     storage,
     retry,
-    hint('GestioneMedicinali 1.1.1 · Fuso orario Europe/Rome'),
+    hint('GestioneMedicinali 1.2.0 · Fuso orario Europe/Rome'),
   );
   return [
     title('Impostazioni', 'Dati personali e preferenze del tuo archivio.'),

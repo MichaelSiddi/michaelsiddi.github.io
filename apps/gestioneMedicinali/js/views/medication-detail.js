@@ -117,6 +117,7 @@ export function medicationDetail(ctx) {
     panel(
       heading('Terapia'),
       dl([
+        ['Principio attivo', m.activeIngredient || 'Non indicato'],
         ['Rilevazione iniziale', displayDate(m.baselineDate)],
         ['Stato', active ? 'Attivo' : 'Archiviato'],
         ['Note', m.notes || '—'],

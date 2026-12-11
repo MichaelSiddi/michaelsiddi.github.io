@@ -5,6 +5,7 @@ import { validDate, today as romeDay, addDays } from '../utils/dates.js';
 import { canonical, units } from '../utils/quantities.js';
 import { check, isUUID, integer, nonempty } from '../utils/validation.js';
 import { statusNames } from '../domain/prescription-engine.js';
+import { fillMissingIngredients } from '../data/medication-catalog.js';
 
 export function backup(state, now) {
   return { schemaVersion: version, exportedAt: now, ...structuredClone(state) };
@@ -44,6 +45,7 @@ export function readBackup(raw, today) {
   const state = Object.fromEntries(Object.keys(emptyState()).map((k) => [k, file[k]]));
   if (state.settings && state.settings.mode === undefined) state.settings.mode = 'advanced';
   validate(state, at);
+  fillMissingIngredients(state.medications);
   return state;
 }
 export function validate(state, at) {

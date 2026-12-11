@@ -5,6 +5,7 @@ import { replay, balances } from '../domain/stock-engine.js';
 import { frequencies, activeOn, scheduleOn, due } from '../domain/schedule-engine.js';
 import { purchased, transition } from '../domain/prescription-engine.js';
 import { transaction } from './database.js';
+import { catalogIngredient, fillMissingIngredients } from './medication-catalog.js';
 
 export function checkSettings(s) {
   check(
@@ -44,9 +45,11 @@ export function checkSchedule(s) {
 }
 export function profile(data) {
   check([data.name, data.strength, data.unit].every(nonempty), 'Completa nome, dosaggio e unità.');
+  check(data.activeIngredient == null || typeof data.activeIngredient === 'string', 'Principio attivo non valido.');
   check(units(data.defaultPackageSize) > 0n, 'La capacità deve essere positiva.');
   return {
     name: data.name.trim(),
+    activeIngredient: data.activeIngredient?.trim() || catalogIngredient(data.name),
     strength: data.strength.trim(),
     unit: data.unit.trim(),
     notes: data.notes || '',
@@ -255,7 +258,8 @@ export async function reconcile(today, now) {
   do {
     snapshot = await transaction((state) => {
       const last = state.metadata.lastReconciledDate;
-      if (last === cutoff) return false;
+      const ingredientsChanged = fillMissingIngredients(state.medications);
+      if (last === cutoff) return ingredientsChanged;
       const start =
         last && last < cutoff
           ? addDays(last, 1)

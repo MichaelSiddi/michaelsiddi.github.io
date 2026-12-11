@@ -18,13 +18,15 @@ export function suggestions(rows, items, today, window) {
 export const greeting = (h) => (h < 18 ? 'Buongiorno' : 'Buonasera');
 export const doctor = (s) =>
   [s.doctorGender === 'F' ? 'Dott.ssa' : 'Dott.', s.doctorLastName].filter(Boolean).join(' ');
-export function message(settings, hello, selection, remaining) {
+export function message(settings, hello, selection, remaining, includeIngredient = false) {
   const lines = selection.map(({ med, days, count }) => {
     const parts = [];
     if (count) parts.push(count + ' ' + (count === 1 ? 'scatola' : 'scatole'));
     if (remaining && days != null)
       parts.push('autonomia stimata di ' + days + ' ' + (days === 1 ? 'giorno' : 'giorni'));
-    return '- ' + [med.name, med.strength].join(' ') + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+    const ingredient = includeIngredient && med.activeIngredient?.trim();
+    const name = ingredient ? med.name + ' (' + ingredient + ')' : med.name;
+    return '- ' + name + ' ' + med.strength + (parts.length ? ' (' + parts.join(', ') + ')' : '');
   });
   return [
     hello + ' ' + doctor(settings) + ',',
